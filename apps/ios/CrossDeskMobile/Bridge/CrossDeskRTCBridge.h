@@ -69,6 +69,9 @@ typedef struct {
 
 @protocol CrossDeskRTCBridgeDelegate <NSObject>
 @optional
+- (nullable NSString *)rtcBridge:(CrossDeskRTCBridge *)bridge
+              accountSignalStage:(NSInteger)stage
+                          message:(NSString *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didChangeSignalState:(CrossDeskSignalState)state;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
@@ -165,6 +168,9 @@ typedef struct {
 + (BOOL)isDomainEndpoint:(NSString *)input NS_SWIFT_NAME(isDomainEndpoint(_:));
 + (nullable NSString *)directEndpoint:(NSString *)input NS_SWIFT_NAME(directEndpoint(_:));
 + (nullable NSDictionary<NSString *, NSString *> *)deviceTrustInfoForDeviceID:(NSString *)deviceID;
++ (nullable NSString *)signAccountTranscript:(NSString *)transcript;
++ (nullable NSDictionary<NSString *, NSString *> *)accountDeviceTrustInfoForAccountID:(NSString *)accountID;
++ (nullable NSString *)signAccountTranscript:(NSString *)transcript accountID:(NSString *)accountID;
 
 @property(nonatomic, weak, nullable) id<CrossDeskRTCBridgeDelegate> delegate;
 

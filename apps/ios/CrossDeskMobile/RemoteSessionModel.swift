@@ -277,14 +277,30 @@ struct SignalServerConfiguration: Equatable {
     var historyEndpoint: String { CrossDeskRTCBridge.historyEndpoint(host, port: signalPort) }
     var history: ConnectionHistory { ConnectionHistory(endpoint: historyEndpoint) }
 
-    static let official = Self(host: "api.crossdesk.cn", signalPort: 9099)
+    static let unconfigured = Self(host: "", signalPort: 0)
+    static let selfHostedDefault = Self(host: "remote.pigperch.top", signalPort: 443)
     private static let customServerKey = "crossdesk.mobile.custom-signal-server"
+
+    static func isCrossDeskPublicHost(_ host: String) -> Bool {
+        var normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while normalized.hasSuffix(".") { normalized.removeLast() }
+        return normalized == "api.crossdesk.cn"
+    }
 
     static func loadCustom() -> Self? {
         guard let saved = UserDefaults.standard.dictionary(forKey: customServerKey),
               let host = (saved["host"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !host.isEmpty,
               let port = saved["port"] as? Int, (1...65535).contains(port) else { return nil }
+        guard !isCrossDeskPublicHost(host) else {
+            UserDefaults.standard.removeObject(forKey: customServerKey)
+            return nil
+        }
+        if host == "110.40.177.207" && port == 443 {
+            let migrated = Self.selfHostedDefault
+            saveCustom(migrated)
+            return migrated
+        }
         return Self(host: host, signalPort: port)
     }
 
@@ -308,7 +324,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var thumbnailCleanupError: String?
     private var thumbnailGeneration = UUID()
 
-    @Published private(set) var customServer = SignalServerConfiguration.loadCustom()
+    @Published private(set) var customServer = SignalServerConfiguration.loadCustom() ?? .selfHostedDefault
     @Published var mouseControlMode = MouseControlMode.saved {
         didSet { mouseControlMode.save() }
     }
@@ -380,7 +396,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var transferProgress = 0.0
     @Published private(set) var receivedFileURL: URL?
     @Published private(set) var frameCount: UInt64 = 0
-    @Published private(set) var history = SignalServerConfiguration.official.history
+    @Published private(set) var history = SignalServerConfiguration.unconfigured.history
     @Published private(set) var recentConnections: [RecentConnection] = []
     private var activeHistory: ConnectionHistory?
     private var pendingCaptures: [String: UUID] = [:]
@@ -391,6 +407,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var remotePlatform: RemoteHostPlatform = .unknown
 
     let bridge = CrossDeskRTCBridge()
+    let account = MobileAccountSession()
+    @Published private(set) var accountRevision = 0
+    @Published var accountLoginRequested = false
     private let networkPath = NWPathMonitor()
     let pictureInPicture = RemotePictureInPicture()
     let announcements = AnnouncementInbox()
@@ -445,6 +464,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     private static let presenceMaxAge: Duration = .seconds(60)
 
     private var bridgeConfiguration: SignalServerConfiguration?
+    private var accountWasSignedIn = false
+    private var accountPollingTimer: Timer?
 
     var pixelBuffer: CVPixelBuffer? { videoFrame?.pixelBuffer }
     var currentVideoFrameID: UInt64 { videoFrame?.id ?? 0 }
@@ -460,8 +481,21 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     override init() {
         super.init()
-        history = (customServer ?? .official).history
-        history.adoptLegacyHistory()
+        let storedAccountServiceURL = UserDefaults.standard.string(forKey: "crossdesk.mobile.account-service") ?? ""
+        let accountServiceURL = storedAccountServiceURL.isEmpty || storedAccountServiceURL == "https://110.40.177.207"
+            ? "https://remote.pigperch.top"
+            : storedAccountServiceURL
+        if accountServiceURL != storedAccountServiceURL {
+            UserDefaults.standard.set(accountServiceURL, forKey: "crossdesk.mobile.account-service")
+        }
+        account.configure(accountServiceURL)
+        account.onChange = { [weak self] in
+            DispatchQueue.main.async { [weak self] in self?.accountChanged() }
+        }
+        account.onRevoked = { [weak self] in
+            DispatchQueue.main.async { [weak self] in self?.accountRevoked() }
+        }
+        history = customServer.history
         recentConnections = history.load()
         RecentConnectionStore.removeLegacyThumbnails()
         bridge.delegate = self
@@ -509,10 +543,15 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         privacyClock = ProcessInfo.processInfo.systemUptime
         privacyScreen.tick(at: privacyClock)
         appIsActive = true
+        scheduleAccountPolling()
         if hasNetworkConsent { bridge.verifySignaling() }
         AppOrientation.resume()
         pictureInPicture.didBecomeActive()
         appUpdates.setEnabled(hasNetworkConsent)
+        Task.detached { [account] in
+            do { try account.restore(); try account.pollRevocations() }
+            catch { /* Transient failures keep the refresh credential in Keychain. */ }
+        }
         privacyNotice.didBecomeActive(hasNetworkConsent: hasNetworkConsent)
         refreshRecentConnectionPresenceAfterForeground()
         refreshAnnouncements()
@@ -521,6 +560,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     func applicationDidEnterBackground() {
         appIsActive = false
+        accountPollingTimer?.invalidate(); accountPollingTimer = nil
         appUpdates.setEnabled(false)
         privacyNotice.didEnterBackground()
         suspendVideoForBackground()
@@ -596,8 +636,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     func setCustomServer(_ server: SignalServerConfiguration?) {
         guard server != customServer else { return }
         SignalServerConfiguration.saveCustom(server)
-        customServer = server
-        let selected = (server ?? .official).history
+        let selectedServer = server ?? .selfHostedDefault
+        customServer = selectedServer
+        let selected = selectedServer.history
         if selected != history {
             if !canStartConnection { resetConnection() }
             if bridgeConfiguration != nil {
@@ -623,7 +664,14 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             signalStatus = NSLocalizedString("等待隐私授权", comment: ""); signalHasError = false
             return false
         }
-        let selected = customServer ?? .official
+        let selected = customServer
+        guard !selected.host.isEmpty,
+              (1...65535).contains(selected.signalPort) else {
+            signalConnected = false
+            signalHasError = true
+            signalStatus = NSLocalizedString("请先配置自建服务器", comment: "")
+            return false
+        }
         // Keep the live peer for equivalent spellings of the same endpoint.
         let configuration = bridgeConfiguration.flatMap {
             $0.historyEndpoint == selected.historyEndpoint ? $0 : nil
@@ -673,16 +721,80 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         }
         connectionFailureMessage = nil
         guard let identifier = connectionTarget(remoteID.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+        if identifier.range(of: "^[0-9]{9}$", options: .regularExpression) != nil && !account.signedIn {
+            accountLoginRequested = true
+            return
+        }
         remoteID = identifier
         guard configureBridge() else {
             connectionStatus = signalStatus
             return
         }
-        if !password.isEmpty || identifier.contains(":") || isDeviceOnline(identifier) {
+        if !password.isEmpty || identifier.contains(":") || isDeviceOnline(identifier) ||
+            (identifier.range(of: "^[0-9]{9}$", options: .regularExpression) != nil &&
+             account.ownsHostDevice(identifier)) {
             beginRemoteConnection(identifier)
         } else {
             beginPresenceProbe(identifier)
         }
+    }
+
+    func setAccountServiceURL(_ value: String) {
+        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        UserDefaults.standard.set(normalized, forKey: "crossdesk.mobile.account-service")
+        account.configure(normalized)
+        if !canStartConnection { bridge.stopNetworking(); bridgeConfiguration = nil; signalConnected = false }
+        _ = configureBridge()
+    }
+
+    func accountSignalExchange(stage: Int, message: String) -> String? {
+        do { return try account.exchangeSignal(stage: stage, message: message) }
+        catch { return "" }
+    }
+
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, accountSignalStage stage: Int, message: String) -> String? {
+        accountSignalExchange(stage: stage, message: message)
+    }
+
+    private func accountChanged() {
+        accountRevision &+= 1
+        let signedIn = account.signedIn
+        if signedIn != accountWasSignedIn {
+            if canStartConnection && !activeRemoteID.contains(":") { disconnect() }
+            if !canStartConnection || !activeRemoteID.contains(":") {
+                bridge.stopNetworking(); bridgeConfiguration = nil
+            }
+        }
+        accountWasSignedIn = signedIn
+        scheduleAccountPolling()
+        if signedIn {
+            accountLoginRequested = false
+            _ = configureBridge()
+        } else {
+            signalConnected = false
+            if !canStartConnection || !activeRemoteID.contains(":") { bridge.stopNetworking(); bridgeConfiguration = nil }
+        }
+    }
+
+    private func accountRevoked() {
+        accountPollingTimer?.invalidate(); accountPollingTimer = nil
+        if canStartConnection && !activeRemoteID.contains(":") { disconnect() }
+        if !canStartConnection || !activeRemoteID.contains(":") { bridge.stopNetworking(); bridgeConfiguration = nil }
+        signalConnected = false
+        connectionFailureMessage = NSLocalizedString("设备已从账号移除", comment: "")
+    }
+
+    private func scheduleAccountPolling() {
+        accountPollingTimer?.invalidate(); accountPollingTimer = nil
+        guard appIsActive, account.signedIn else { return }
+        accountPollingTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task.detached { [account = self.account] in try? account.pollRevocations() }
+        }
+    }
+
+    func presentAccountFailure(_ error: Error) {
+        connectionFailureMessage = error.localizedDescription
     }
 
     private func beginRemoteConnection(_ identifier: String) {
@@ -860,9 +972,12 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         let generation = remoteVersionCheckGeneration
         let appVersion = remoteAppVersion
         // Only public release metadata is fetched; no peer ID or version is sent.
-        let url = URL(string: "https://version.crossdesk.cn/version.json")!
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+        let url = URL(string: "https://api.github.com/repos/yj116929/crossdesk/releases/latest")!
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: 15)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("PerchDesk-iOS", forHTTPHeaderField: "User-Agent")
         remoteVersionCheckTask = URLSession.shared.dataTask(with: request) {
             [weak self] data, response, error in
             let latest: String?

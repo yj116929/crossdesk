@@ -120,6 +120,15 @@ namespace {
 
 using namespace std::chrono_literals;
 
+std::string_view AccountChallengePurpose(int mode) {
+  switch (mode) {
+    case 0: return {};
+    case 1: return "register";
+    case 2: return "password-reset";
+    default: return {};
+  }
+}
+
 bool SupportsControlHandCursor([[maybe_unused]] const slint::Window& window) {
 #if defined(_WIN32)
   return LoadCursorW(nullptr, IDC_HAND) != nullptr;
@@ -1187,6 +1196,15 @@ struct GuiApplication::SlintUi {
   // native window independent. Only the wall instance ever uses gallery mode.
   slint::ComponentHandle<ui::MainWindow> main = ui::MainWindow::create();
   slint::ComponentHandle<ui::MainWindow> wall = ui::MainWindow::create();
+  slint::ComponentHandle<ui::AccountWindow> account = ui::AccountWindow::create();
+  std::shared_ptr<slint::VectorModel<ui::AccountDeviceRow>> account_devices =
+      std::make_shared<slint::VectorModel<ui::AccountDeviceRow>>();
+  std::shared_ptr<slint::VectorModel<ui::AccountWorkspaceDevice>> account_workspace_devices =
+      std::make_shared<slint::VectorModel<ui::AccountWorkspaceDevice>>();
+  std::shared_ptr<slint::VectorModel<slint::SharedString>> account_registration_emails =
+      std::make_shared<slint::VectorModel<slint::SharedString>>();
+  std::shared_ptr<slint::VectorModel<ui::AccountAdminRow>> account_admin_accounts =
+      std::make_shared<slint::VectorModel<ui::AccountAdminRow>>();
   auto& Window(bool gallery) { return gallery ? wall : main; }
   std::shared_ptr<slint::VectorModel<ui::ReleaseNoteBlock>>
       release_note_blocks_model =
@@ -1320,7 +1338,7 @@ int GuiApplication::Run(bool login_launch) {
       platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
       if (!login_launch) {
         std::wstring text =
-            L"CrossDesk could not attach to the shared machine identity.\n\n";
+            L"PerchDesk could not attach to the shared machine identity.\n\n";
         if (!identity_error.empty()) {
           const int needed = MultiByteToWideChar(
               CP_UTF8, 0, identity_error.data(),
@@ -1333,8 +1351,8 @@ int GuiApplication::Run(bool login_launch) {
             text += L"Reason: " + wide_error + L"\n\n";
           }
         }
-        text += L"Correct the reported problem, then open CrossDesk again.";
-        MessageBoxW(nullptr, text.c_str(), L"CrossDesk",
+        text += L"Correct the reported problem, then open PerchDesk again.";
+        MessageBoxW(nullptr, text.c_str(), L"PerchDesk",
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
       }
       return -1;
@@ -1346,10 +1364,12 @@ int GuiApplication::Run(bool login_launch) {
   StartMacPermissionMigration(false);
 #endif
 
-  LOG_INFO("CrossDesk version: {} (Slint UI)", CROSSDESK_VERSION);
+  LOG_INFO("PerchDesk version: {} (Slint UI)", CROSSDESK_VERSION);
 
   strncpy(signal_server_ip_self_, config_center_->GetSignalServerHost().c_str(),
           sizeof(signal_server_ip_self_) - 1);
+  std::snprintf(account_service_url_self_, sizeof(account_service_url_self_), "%s",
+                config_center_->GetAccountServiceUrl().c_str());
   const int signal_port = config_center_->GetSignalServerPort();
   if (signal_port > 0 && signal_port <= 65535) {
     std::snprintf(signal_server_port_self_, sizeof(signal_server_port_self_),
@@ -1366,6 +1386,16 @@ int GuiApplication::Run(bool login_launch) {
   }
 #else
   if (!InitializeSettings()) return -1;
+#endif
+  if (!InitializeAccountSession()) return -1;
+#ifdef __APPLE__
+  account_had_persistent_credential_ = false;
+  account_credentials_generation_ = 0;
+  account_credentials_clear_pending_ = false;
+#else
+  account_had_persistent_credential_ = account_session_.HasPersistentCredential();
+  account_credentials_generation_ = account_session_.CredentialGeneration();
+  account_credentials_clear_pending_ = account_session_.CredentialClearPending();
 #endif
 #ifdef _WIN32
   // Older credential caches and trust stores are available after settings initialization.
@@ -1411,6 +1441,20 @@ int GuiApplication::Run(bool login_launch) {
 #endif
   InitializeUi();
   InitializeLan();
+  BindAccountWindowCallbacks();
+  SyncAccountWindow();
+#ifdef __APPLE__
+  if (!account_session_.ServiceUrl().empty()) {
+    StartAccountAction([this] {
+      if (!account_session_.LoadPersistentCredential())
+        return AccountOperationResult{true, false, {}, {}};
+      return account_session_.ReloadAccountData();
+    });
+  }
+#else
+  if (account_session_.HasPersistentCredential())
+    StartAccountAction([this] { return account_session_.ReloadAccountData(); });
+#endif
 #ifndef __OHOS__
   ui_->activation_receiver = std::move(activation_receiver);
 #endif
@@ -1770,19 +1814,19 @@ void GuiApplication::InitializeSystemTray() {
   ui_->tray = std::make_unique<WinTray>(
       std::move(show_window), std::move(hide_window),
       std::move(open_settings), std::move(exit_app), LoadSlintTrayIcon(),
-      L"CrossDesk", localization_language_index_);
+      L"PerchDesk", localization_language_index_);
 #elif defined(__APPLE__)
   ui_->tray = std::make_unique<MacTray>(
       std::move(show_window), std::move(hide_window), std::move(open_settings),
-      std::move(exit_app), "CrossDesk", localization_language_index_);
+      std::move(exit_app), "PerchDesk", localization_language_index_);
 #elif defined(__OHOS__)
   ui_->tray = std::make_unique<HarmonyTray>(
       std::move(show_window), std::move(hide_window), std::move(open_settings),
-      std::move(exit_app), "CrossDesk", localization_language_index_);
+      std::move(exit_app), "PerchDesk", localization_language_index_);
 #elif (defined(__linux__) && !defined(__OHOS__))
   ui_->tray = std::make_unique<LinuxTray>(
       std::move(show_window), std::move(hide_window),
-      std::move(open_settings), std::move(exit_app), "CrossDesk",
+      std::move(open_settings), std::move(exit_app), "PerchDesk",
       localization_language_index_);
 #endif
 #endif
@@ -1880,6 +1924,7 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
 #endif
   main->set_server_host(signal_server_ip_self_);
   main->set_server_port(signal_server_port_self_);
+  main->set_account_service_url(account_service_url_self_);
   main->set_self_host_settings_error("");
   main->set_gallery_resolution_index(ui_->gallery.stream_settings.resolution);
   main->set_gallery_frame_rate_index(ui_->gallery.stream_settings.FrameRateIndex());
@@ -1909,6 +1954,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
+  main->on_open_account([this] { ShowAccountWindow(); });
   main->on_connection_mode_changed([this, main](bool lan_mode) {
     const auto mode = lan_mode ? ConfigCenter::CONNECTION_MODE::DIRECT_IP
                                : ConfigCenter::CONNECTION_MODE::DEVICE_ID;
@@ -2068,6 +2114,10 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       return;
     }
 #endif
+    if (!account_had_persistent_credential_) {
+      ShowAccountWindow();
+      return;
+    }
     LOG_INFO("Signal reconnect requested from the status bar");
     if (ForceSignalReconnect(register_device) != 0) {
       LOG_WARN("Signal reconnect could not be started");
@@ -2320,6 +2370,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     main->set_server_port(signal_port > 0
                                    ? UiText(std::to_string(signal_port))
                                    : slint::SharedString{});
+    main->set_account_service_url(UiText(config_center_->GetAccountServiceUrl()));
   });
   main->on_cancel_update([this] {
 #if CROSSDESK_HAS_UPDATER
@@ -2329,7 +2380,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_open_manual_download([this] {
     const auto& latest = update_checker_->latest();
     OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://crossdesk.cn");
+                                                   : "https://github.com/yj116929/crossdesk/releases");
   });
   main->on_open_download([this, main] {
 #if CROSSDESK_HAS_UPDATER
@@ -2367,24 +2418,15 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
   });
-  main->on_open_website([this] { OpenUrl("https://crossdesk.cn"); });
+  main->on_open_website([this] { OpenUrl("https://github.com/yj116929/crossdesk/releases"); });
   main->on_open_feedback_github([this, main] {
-    if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {
+    if (!OpenUrl("https://github.com/yj116929/crossdesk/issues/new/choose")) {
       main->set_feedback_succeeded(false);
       main->set_feedback_status(UiText(localization::Literal(
           "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
     }
   });
   main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
-  main->on_open_afdian_sponsor([this] {
-    OpenUrl("https://afdian.com/a/kunkundi");
-  });
-  main->on_open_github_sponsor([this] {
-    OpenUrl("https://github.com/sponsors/kunkundi");
-  });
-  main->on_open_kofi_sponsor([this] {
-    OpenUrl("https://ko-fi.com/kunkundi");
-  });
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);
     // Retry if the initial write failed while the dialog was on screen.
@@ -2456,14 +2498,12 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_request_screen_recording_permission([this] {
 #ifdef __APPLE__
     OpenScreenRecordingPreferences();
-    mac_screen_recording_permission_requested_ = true;
     RefreshMacPermissionStatus(true);
 #endif
   });
   main->on_request_accessibility_permission([this] {
 #ifdef __APPLE__
     OpenAccessibilityPreferences();
-    mac_accessibility_permission_requested_ = true;
     RefreshMacPermissionStatus(true);
 #endif
   });
@@ -2900,6 +2940,37 @@ void GuiApplication::Tick() {
   PollReceiveFolderDialog();
   TickLocalHost();
 #endif
+  PollAccountAction();
+  SyncAccountCredentialWithHost();
+  if (!account_action_.valid() && account_session_.HasPersistentCredential() &&
+      std::chrono::steady_clock::now() >= next_account_sync_) {
+    next_account_sync_ = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+    const auto accountId = account_session_.Snapshot().user.id;
+    if (!accountId.empty() && accountId != last_account_linked_owner_id_) {
+      last_account_linked_host_id_.clear();
+      last_account_linked_owner_id_.clear();
+    }
+    const auto activeIdentity = settings_.ActiveIdentity();
+    const auto hostId = activeIdentity.substr(0, activeIdentity.find('@'));
+    if (!accountId.empty() && gallery::Workspace::ValidId(hostId) &&
+        (hostId != last_account_linked_host_id_ ||
+         accountId != last_account_linked_owner_id_)) {
+      pending_account_link_host_id_ = hostId;
+      StartAccountAction([this, hostId] {
+        return account_session_.LinkHostDevice(hostId);
+      });
+    } else {
+      StartAccountAction([this] { return account_session_.ReloadAccountData(); });
+    }
+  }
+  if (!account_action_.valid() && account_session_.HasPersistentCredential() &&
+      std::chrono::steady_clock::now() >= next_account_refresh_check_) {
+    next_account_refresh_check_ =
+        std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    StartAccountAction([this, now] { return account_session_.RefreshIfNeeded(now); });
+  }
   TickLan();
   TickControllerTrust();
   auto& lan_dialog = ui_->Window(ui_->wall->get_lan_open());
@@ -3089,7 +3160,7 @@ void GuiApplication::Tick() {
         ui_->main_activation_attempts = 0;
     } else {
       if (!ui_->x11_focus_display) ui_->x11_focus_display = XOpenDisplay(nullptr);
-      if (X11ActivateWindow(ui_->x11_focus_display, "CrossDesk"))
+      if (X11ActivateWindow(ui_->x11_focus_display, "PerchDesk"))
         ui_->main_activation_attempts = 0;
     }
     if (ui_->main_activation_attempts == 0) ui_->main_activation_token.clear();
@@ -3478,13 +3549,9 @@ bool GuiApplication::RequestPasswordChange(const std::string &password) {
     password_change_error_.clear();
   }
 
-  const bool self_hosted = config_center_->IsSelfHosted();
-  const std::string server_host =
-      self_hosted ? config_center_->GetSignalServerHost()
-                  : config_center_->GetDefaultServerHost();
-  const int server_port =
-      self_hosted ? config_center_->GetSignalServerPort()
-                  : config_center_->GetDefaultSignalServerPort();
+  const bool self_hosted = true;
+  const std::string server_host = config_center_->GetSignalServerHost();
+  const int server_port = config_center_->GetSignalServerPort();
   const std::string pending_identity = std::string(client_id_) + "@" + password;
   if (!settings_.StagePendingPasswordChange(
           pending_identity, self_hosted, server_host, server_port, request_id)) {
@@ -3611,11 +3678,11 @@ void GuiApplication::HandleCredentialRecovery() {
   if (action == CredentialRecoveryAction::ResumePending) {
     // Key authentication proves device ownership, not which password committed.
     // Replay the durable request and promote only its successful server reply.
-    const bool self_hosted = config_center_->IsSelfHosted();
+    const bool self_hosted = true;
     std::string request_id;
     const auto identity = settings_.PendingPasswordChangeIdentity(self_hosted,
-        self_hosted ? config_center_->GetSignalServerHost() : config_center_->GetDefaultServerHost(),
-        self_hosted ? config_center_->GetSignalServerPort() : config_center_->GetDefaultSignalServerPort(),
+        config_center_->GetSignalServerHost(),
+        config_center_->GetSignalServerPort(),
         &request_id);
     const auto at = identity.find('@');
     if (!peer_ || !signal_connected_ || at == std::string::npos || request_id.empty() ||
@@ -3709,7 +3776,350 @@ void GuiApplication::UpdateLocalization() {
     ui_localization::ApplyStreamWindowStrings(view.window, language);
   for (auto& [_, browser] : ui_->file_browsers)
     browser->UpdateActionLabels(language);
+  UpdateAccountWindowStrings();
   ui_->localized_language = language;
+}
+
+void GuiApplication::UpdateAccountWindowStrings() {
+  if (!ui_) return;
+  const int language =
+      localization::detail::ClampLanguageIndex(localization_language_index_);
+  const auto text = [language](const char* key) {
+    return UiText(localization::Literal(key, language));
+  };
+  auto account = ui_->account;
+  account->set_title_label(text("账号"));
+  account->set_sign_in_label(text("登录"));
+  account->set_register_label(text("注册"));
+  account->set_reset_label(text("忘记密码"));
+  account->set_email_label(text("邮箱"));
+  account->set_password_label(text("密码"));
+  account->set_new_password_label(text("新密码"));
+  account->set_code_label(text("邮箱验证码"));
+  account->set_resend_label(text("发送验证码"));
+  account->set_verify_label(text("验证并登录"));
+  account->set_register_submit_label(text("完成注册"));
+  account->set_reset_submit_label(text("重置密码"));
+  account->set_close_label(text("关闭"));
+  account->set_devices_label(text("设备"));
+  account->set_admin_label(text("账号管理"));
+  account->set_refresh_label(text("刷新"));
+  account->set_logout_label(text("退出登录"));
+  account->set_remove_label(text("移除"));
+  account->set_whitelist_label(text("注册白名单"));
+  account->set_add_label(text("添加"));
+  account->set_accounts_label(text("账号列表"));
+  account->set_previous_label(text("上一页"));
+  account->set_next_label(text("下一页"));
+  account->set_enabled_label(text("撤销 TURN 权限"));
+  account->set_disabled_label(text("授予 TURN 权限"));
+  account->set_disable_account_label(text("禁用账号"));
+  account->set_current_label(text("本机"));
+  account->set_not_signed_in_label(text("暂无绑定设备"));
+  account->set_service_url_hint(text("请先在自建服务器设置中配置账号服务地址"));
+}
+
+void GuiApplication::SyncAccountWindow() {
+  if (!ui_) return;
+  if (account_action_.valid() &&
+      account_action_.wait_for(std::chrono::milliseconds(0)) !=
+          std::future_status::ready) {
+    ui_->account->set_busy(true);
+    return;
+  }
+  const auto& state = account_session_.Snapshot();
+  const bool signedIn =
+      ((!state.user.id.empty()) &&
+       (state.status == AccountStatus::SignedIn ||
+        state.status == AccountStatus::OfflineRetry)) ||
+      (account_session_.HasPersistentCredential() &&
+       state.status == AccountStatus::OfflineRetry);
+  auto account = ui_->account;
+  std::string statusMessage = state.message;
+  if (state.errorCode == "account_service_unconfigured")
+    statusMessage = localization::Literal("账号服务地址未配置", localization_language_index_);
+  else if (state.errorCode == "account_service_url_invalid")
+    statusMessage = localization::Literal("账号服务地址必须是有效的 HTTPS 地址", localization_language_index_);
+  else if (state.errorCode == "credential_store_unavailable")
+    statusMessage = localization::Literal("系统安全凭据存储不可用", localization_language_index_);
+  else if (state.errorCode == "service_unavailable")
+    statusMessage = localization::Literal("账号服务暂不可用，稍后将自动重试", localization_language_index_);
+  else if (state.errorCode == "authentication_required")
+    statusMessage = localization::Literal("请先登录账号", localization_language_index_);
+  else if (state.errorCode == "refresh_invalid" || state.errorCode == "refresh_revoked" ||
+           state.errorCode == "refresh_replayed" || state.errorCode == "installation_revoked")
+    statusMessage = localization::Literal("设备授权已撤销，请重新登录", localization_language_index_);
+  else if (state.errorCode == "account_unavailable")
+    statusMessage = localization::Literal("账号已禁用", localization_language_index_);
+  else if (state.errorCode == "invalid_password")
+    statusMessage = localization::Literal("密码至少 10 个字符，最多 240 字节",
+                                          localization_language_index_);
+  else if (state.errorCode == "credentials_invalid")
+    statusMessage = localization::Literal("邮箱或密码不正确", localization_language_index_);
+  else if (state.errorCode == "challenge_invalid" ||
+           state.errorCode == "installation_proof_invalid" ||
+           state.errorCode == "installation_proof_expired")
+    statusMessage = localization::Literal("验证码无效或已过期", localization_language_index_);
+  else if (state.errorCode == "request_rate_limit" || state.errorCode == "email_cooldown")
+    statusMessage = localization::Literal("请求过于频繁，请稍后重试", localization_language_index_);
+  else if (state.errorCode == "admin_required")
+    statusMessage = localization::Literal("需要管理员权限", localization_language_index_);
+  else if (state.errorCode == "installation_key_already_bound")
+    statusMessage = localization::Literal("本机设备已绑定到其他账号", localization_language_index_);
+  account->set_signed_in(signedIn);
+  account->set_administrator(state.user.admin);
+  account->set_account_email(UiText(state.user.email));
+  account->set_status_text(UiText(statusMessage.empty()
+      ? (signedIn ? localization::Literal("已登录", localization_language_index_)
+                  : localization::Literal("未登录", localization_language_index_))
+      : statusMessage));
+  account->set_status_error(!state.errorCode.empty());
+  account->set_service_url(UiText(config_center_->GetAccountServiceUrl()));
+  const auto purpose = AccountChallengePurpose(account->get_auth_mode());
+  account->set_verification_required(
+      state.status == AccountStatus::AwaitingVerification &&
+      account_session_.HasPendingChallengeFor(std::string(purpose)));
+  account->set_busy(false);
+
+  ui_->main->set_account_signed_in(signedIn);
+  ui_->main->set_account_status(UiText(statusMessage));
+
+  std::vector<ui::AccountDeviceRow> devices;
+  devices.reserve(state.installations.size());
+  for (const auto& item : state.installations) {
+    std::string hosts;
+    for (const auto& host : item.hosts) {
+      if (!hosts.empty()) hosts += " · ";
+      hosts += host.id;
+      hosts += host.online ? " (online)" : " (offline)";
+    }
+    if (hosts.empty()) hosts = localization::Literal("暂无绑定设备", localization_language_index_);
+    devices.push_back({UiText(item.id), UiText(item.name), UiText(item.platform),
+                       UiText(hosts), item.current});
+  }
+  ui_->account_devices->set_vector(std::move(devices));
+  account->set_devices(ui_->account_devices);
+
+  std::vector<ui::AccountWorkspaceDevice> workspaceDevices;
+  for (const auto& installation : state.installations) {
+    for (const auto& host : installation.hosts) {
+      workspaceDevices.push_back({UiText(host.id), UiText(installation.name),
+          UiText(host.platform), UiText(host.clientVersion), host.online});
+    }
+  }
+  ui_->account_workspace_devices->set_vector(std::move(workspaceDevices));
+  ui_->main->set_account_workspace_devices(ui_->account_workspace_devices);
+
+  std::vector<slint::SharedString> emails;
+  emails.reserve(state.registrationEmails.size());
+  for (const auto& email : state.registrationEmails) emails.push_back(UiText(email));
+  ui_->account_registration_emails->set_vector(std::move(emails));
+  account->set_registration_emails(ui_->account_registration_emails);
+
+  std::vector<ui::AccountAdminRow> accounts;
+  accounts.reserve(state.accounts.size());
+  for (const auto& item : state.accounts) {
+    const auto status = item.disabled
+        ? localization::Literal("已禁用", localization_language_index_)
+        : localization::Literal("正常", localization_language_index_);
+    const auto count = std::to_string(item.installations) +
+        localization::Literal(" 台设备", localization_language_index_);
+    accounts.push_back({UiText(item.id), UiText(item.email), UiText(status),
+                        item.relayAvailable, UiText(count), item.disabled});
+  }
+  ui_->account_admin_accounts->set_vector(std::move(accounts));
+  account->set_accounts(ui_->account_admin_accounts);
+  account->set_admin_page(state.adminPage);
+  account->set_admin_pages(state.adminPages);
+  const auto summary = signedIn ? UiText(state.user.email)
+                               : UiText(localization::Literal("未登录", localization_language_index_));
+  ui_->main->set_account_summary(summary);
+  ui_->wall->set_account_summary(summary);
+}
+
+void GuiApplication::ShowAccountWindow() {
+  if (!ui_) return;
+  ui_->account->show();
+  if (account_action_.valid()) return;
+  SyncAccountWindow();
+  if (!account_session_.HasPersistentCredential() &&
+      !config_center_->GetAccountServiceUrl().empty()) return;
+  if (!account_session_.IdConnectionsAllowed() && account_session_.HasPersistentCredential())
+    StartAccountAction([this] { return account_session_.ReloadAccountData(); });
+}
+
+void GuiApplication::StartAccountAction(
+    std::function<AccountOperationResult()> action) {
+  if (account_action_.valid()) {
+    if (account_action_.wait_for(std::chrono::milliseconds(0)) !=
+        std::future_status::ready) return;
+    PollAccountAction();
+    if (account_action_.valid()) return;
+  }
+  if (!action) return;
+  if (ui_) {
+    ui_->account->set_busy(true);
+    ui_->account->set_status_text(UiText(localization::Literal(
+        "正在处理…", localization_language_index_)));
+  }
+  account_action_previous_id_ = account_session_.Snapshot().user.id;
+  account_action_ = std::async(std::launch::async, std::move(action));
+}
+
+void GuiApplication::PollAccountAction() {
+  AccountOperationResult result;
+  bool completedAction = false;
+  if (account_action_.valid()) {
+    if (account_action_.wait_for(std::chrono::milliseconds(0)) !=
+        std::future_status::ready) return;
+    completedAction = true;
+  }
+  if (completedAction) {
+    try {
+      result = account_action_.get();
+    } catch (const std::exception&) {
+      result = {false, true, "service_unavailable", "账号服务暂不可用，稍后将自动重试"};
+    }
+  }
+#ifdef _WIN32
+  if (managed_host_frontend_ && !account_session_.HasPersistentCredential() &&
+      account_had_persistent_credential_) {
+    ++account_credentials_generation_;
+    account_session_.SetCredentialGeneration(account_credentials_generation_);
+    account_credentials_sync_pending_ = false;
+    account_credentials_clear_pending_ = true;
+  }
+#endif
+  if (pending_host_account_revoked_) {
+    const auto currentAccountId = account_session_.Snapshot().user.id;
+    const bool sameAccount = currentAccountId.empty() || pending_host_account_id_.empty() ||
+        currentAccountId == pending_host_account_id_;
+    if (pending_host_account_url_ == account_session_.ServiceUrl() && sameAccount &&
+        pending_host_account_generation_ >= account_credentials_generation_) {
+      account_credentials_generation_ = pending_host_account_generation_ + 1;
+      account_session_.SetCredentialGeneration(account_credentials_generation_);
+      account_session_.ClearPersistentCredential();
+      account_credentials_sync_pending_ = false;
+      account_credentials_clear_pending_ = true;
+      account_had_persistent_credential_ = false;
+      last_host_synced_refresh_token_.clear();
+    }
+    pending_host_account_revoked_ = false;
+    pending_host_account_url_.clear();
+    pending_host_account_id_.clear();
+  }
+  bool adoptedHostCredential = false;
+  if (!pending_host_account_token_.empty()) {
+    const auto currentAccountId = account_session_.Snapshot().user.id;
+    const bool sameAccount = currentAccountId.empty() || pending_host_account_id_.empty() ||
+        currentAccountId == pending_host_account_id_;
+    if (!account_credentials_clear_pending_ &&
+        pending_host_account_generation_ >= account_credentials_generation_ &&
+        pending_host_account_url_ == account_session_.ServiceUrl() && sameAccount) {
+      const bool preserveAccess = !currentAccountId.empty();
+      if (account_session_.AdoptPersistentCredential(
+              pending_host_account_token_, preserveAccess)) {
+        account_had_persistent_credential_ = true;
+        account_credentials_generation_ = pending_host_account_generation_;
+        account_session_.SetCredentialGeneration(account_credentials_generation_);
+        last_host_synced_refresh_token_ = pending_host_account_token_;
+        account_credentials_sync_pending_ = false;
+        account_credentials_clear_pending_ = false;
+        adoptedHostCredential = true;
+        if (!preserveAccess) {
+          pending_host_account_token_.clear();
+          pending_host_account_url_.clear();
+          pending_host_account_id_.clear();
+          StartAccountAction([this] { return account_session_.ReloadAccountData(); });
+          return;
+        }
+      }
+    }
+    pending_host_account_token_.clear();
+    pending_host_account_url_.clear();
+    pending_host_account_id_.clear();
+  }
+  if (completedAction && !pending_account_link_host_id_.empty()) {
+    if (result.ok) {
+      last_account_linked_host_id_ = pending_account_link_host_id_;
+      last_account_linked_owner_id_ = account_session_.Snapshot().user.id;
+    }
+    pending_account_link_host_id_.clear();
+  }
+  if (completedAction && !account_action_previous_id_.empty() &&
+      account_action_previous_id_ != account_session_.Snapshot().user.id) {
+    std::vector<std::string> remoteIds;
+    {
+      std::shared_lock lock(remote_sessions_mutex_);
+      remoteIds.reserve(remote_sessions_.size());
+      for (const auto& [id, session] : remote_sessions_)
+        if (session && !session->lan_session_) remoteIds.push_back(id);
+    }
+    for (const auto& id : remoteIds) DisconnectSession(id);
+  }
+  if (completedAction) account_action_previous_id_.clear();
+  if (completedAction && ui_) {
+    if (!result.message.empty()) ui_->account->set_status_text(UiText(result.message));
+    ui_->account->set_verification_required(
+        account_session_.Snapshot().status == AccountStatus::AwaitingVerification &&
+        account_session_.HasPendingChallengeFor(std::string(
+            AccountChallengePurpose(ui_->account->get_auth_mode()))));
+    if (account_session_.Snapshot().status == AccountStatus::DeviceRevoked ||
+        account_session_.Snapshot().status == AccountStatus::AccountDisabled) {
+      ui_->account->set_auth_mode(0);
+      ui_->account->set_code("");
+      ui_->account->set_password("");
+      ui_->account->set_verification_required(false);
+    }
+  }
+  const bool hasPersistentCredential = account_session_.HasPersistentCredential();
+#ifdef _WIN32
+  if (completedAction && managed_host_frontend_ && hasPersistentCredential) {
+    const auto token = account_session_.RefreshCredentialForHostService();
+    if (token != last_host_synced_refresh_token_) {
+      ++account_credentials_generation_;
+      account_session_.SetCredentialGeneration(account_credentials_generation_);
+      account_credentials_sync_pending_ = true;
+      account_credentials_clear_pending_ = false;
+    }
+  } else if (managed_host_frontend_ && !hasPersistentCredential &&
+             account_had_persistent_credential_) {
+    account_credentials_sync_pending_ = false;
+    account_credentials_clear_pending_ = true;
+  }
+#endif
+  account_had_persistent_credential_ = hasPersistentCredential;
+  if (completedAction || adoptedHostCredential) SyncAccountWindow();
+  SyncAccountCredentialWithHost();
+}
+
+void GuiApplication::SyncAccountCredentialWithHost() {
+#ifdef _WIN32
+  if (account_action_.valid() &&
+      account_action_.wait_for(std::chrono::milliseconds(0)) !=
+          std::future_status::ready) return;
+  if (!managed_host_frontend_ || !local_host_ || !local_host_->Connected()) return;
+  if (account_credentials_sync_pending_ && account_session_.HasPersistentCredential()) {
+    const auto token = account_session_.RefreshCredentialForHostService();
+    if (local_host_->Send({{"op", "account_credentials"},
+          {"service_url", account_session_.ServiceUrl()},
+          {"generation", account_credentials_generation_},
+          {"refresh_token", token}})) {
+      account_credentials_sync_pending_ = false;
+      last_host_synced_refresh_token_ = token;
+    }
+  } else if (account_credentials_clear_pending_) {
+    if (local_host_->Send({{"op", "account_credentials_clear"},
+                           {"service_url", account_session_.ServiceUrl()},
+                           {"generation", account_credentials_generation_}})) {
+      account_credentials_clear_pending_ = false;
+      last_host_synced_refresh_token_.clear();
+    }
+  }
+#else
+  account_credentials_sync_pending_ = false;
+  account_credentials_clear_pending_ = false;
+#endif
 }
 
 void GuiApplication::SyncAnnouncements() {
@@ -3816,6 +4226,9 @@ void GuiApplication::SyncMainWindow() {
 #endif
   const bool identity_rejected = CanRegisterDevice();
   const bool signal_reconnecting = signal_connection_indicator_.Update(signal_online);
+  const bool account_auth_required = !account_had_persistent_credential_;
+  const auto account_auth_required_label = UiText(localization::Literal(
+      "请先登录账号并完成本机设备绑定", localization_language_index_));
   for (const auto& main : {ui_->main, ui_->wall}) {
 #if defined(__OHOS__)
     // Only the operating system owns this setting. Never bind it to the local
@@ -3832,6 +4245,8 @@ void GuiApplication::SyncMainWindow() {
     main->set_host_presence(host_presence);
 #endif
     main->set_signal_connected(signal_online);
+    main->set_account_auth_required(account_auth_required);
+    main->set_account_auth_required_label(account_auth_required_label);
     main->set_identity_rejected(identity_rejected);
     main->set_signal_reconnecting(signal_reconnecting);
     main->set_signal_tls_error(signal_status_ ==
@@ -4198,7 +4613,7 @@ void GuiApplication::SyncXWaylandWindowActivation() {
   const auto pid = active_window ? X11GetWindowProcessId(display, active_window) : std::nullopt;
   const auto title = active_window && (!pid || *pid == static_cast<unsigned long>(getpid()))
                          ? X11WindowTitle(display, active_window) : std::string{};
-  ui_->main->set_window_active(title == "CrossDesk");
+  ui_->main->set_window_active(title == "PerchDesk");
   const bool wall_active = title == std::string(ui_->wall->get_window_title());
   ui_->wall->set_window_active(wall_active);
   if (!wall_active && !ui_->gallery_control_id.empty()) ReleaseControl();
@@ -4382,7 +4797,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   auto& stream = view.window;
   const auto& props = view.session;
   const auto name = SessionDisplayName(props->remote_id_);
-  auto title = "CrossDesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
+  auto title = "PerchDesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
   if (view.endpoint_window_number > 1) title += " #" + std::to_string(view.endpoint_window_number);
   stream->set_session_title(UiText(title));
 #if _WIN32
@@ -4809,6 +5224,88 @@ void GuiApplication::ScheduleNextVideoFrame() {
   ui_->video_timer.start(slint::TimerMode::SingleShot,
                          std::chrono::milliseconds(delay_ms),
                          [this] { ScheduleNextVideoFrame(); });
+}
+
+void GuiApplication::BindAccountWindowCallbacks() {
+  if (!ui_) return;
+  auto account = ui_->account;
+  account->on_submit_auth([this, account](int mode, slint::SharedString email,
+      slint::SharedString password, slint::SharedString code) {
+    const std::string address(email);
+    const std::string secret(password);
+    const std::string otp(code);
+    const bool verify = account->get_verification_required();
+    StartAccountAction([this, mode, address, secret, otp, verify] {
+      if (mode == 0) {
+        return account_session_.PasswordLogin(address, secret);
+      }
+      if (mode == 1) {
+        return verify ? account_session_.RegisterVerify(otp, secret)
+                      : account_session_.RegisterStart(address);
+      }
+      return verify ? account_session_.PasswordResetComplete(otp, secret)
+                    : account_session_.PasswordResetStart(address);
+    });
+  });
+  account->on_switch_auth_mode([account](int mode) {
+    account->set_auth_mode(std::clamp(mode, 0, 2));
+    account->set_verification_required(false);
+    account->set_code("");
+    account->set_password("");
+    account->set_status_text("");
+    account->set_status_error(false);
+  });
+  account->on_close_account_window([this] {
+    if (ui_) ui_->account->hide();
+  });
+  account->on_refresh_account_data([this, account] {
+    if (account->get_view() == 1 && account->get_administrator()) {
+      const int page = account_session_.Snapshot().adminPage;
+      StartAccountAction([this, page] { return account_session_.LoadAdminPage(page); });
+    } else {
+      StartAccountAction([this] { return account_session_.ReloadAccountData(); });
+    }
+  });
+  account->on_logout_account([this] {
+    StartAccountAction([this] { return account_session_.Logout(); });
+  });
+  account->on_remove_installation([this](slint::SharedString id) {
+    const auto installationId = std::string(id);
+    StartAccountAction([this, installationId] {
+      return account_session_.RemoveInstallation(installationId);
+    });
+  });
+  account->on_add_registration_email([this](slint::SharedString email) {
+    const auto address = std::string(email);
+    StartAccountAction([this, address] {
+      return account_session_.AddRegistrationEmail(address);
+    });
+  });
+  account->on_remove_registration_email([this](slint::SharedString email) {
+    const auto address = std::string(email);
+    StartAccountAction([this, address] {
+      return account_session_.RemoveRegistrationEmail(address);
+    });
+  });
+  account->on_set_turn_access([this](slint::SharedString id, bool enabled) {
+    const auto accountId = std::string(id);
+    StartAccountAction([this, accountId, enabled] {
+      return account_session_.SetTurnAccess(accountId, enabled);
+    });
+  });
+  account->on_disable_account([this](slint::SharedString id) {
+    const auto accountId = std::string(id);
+    StartAccountAction([this, accountId] {
+      return account_session_.DisableAccount(accountId);
+    });
+  });
+  account->on_change_admin_page([this](int page) {
+    StartAccountAction([this, page] { return account_session_.LoadAdminPage(page); });
+  });
+  account->window().on_close_requested([this] {
+    if (ui_) ui_->account->hide();
+    return slint::CloseRequestResponse::HideWindow;
+  });
 }
 
 void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
@@ -5356,6 +5853,14 @@ bool GuiApplication::ValidateSelfHostedSettingsFromUi(bool gallery_window) {
   }
   main->set_server_host(UiText(std::string(address.host) + address.target));
   main->set_server_port(UiText(std::to_string(*port)));
+  const auto accountUrl = std::string(main->get_account_service_url());
+  if (!accountUrl.empty() &&
+      (accountUrl.rfind("https://", 0) != 0 ||
+       accountUrl.find_first_of(" \t\r\n@?#") != std::string::npos)) {
+    main->set_self_host_settings_error(UiText(localization::Literal(
+        "账号服务地址必须是有效的 HTTPS 地址", localization_language_index_)));
+    return false;
+  }
   main->set_self_host_settings_error("");
   return true;
 }
@@ -5365,12 +5870,47 @@ bool GuiApplication::SaveSettingsFromUi(bool gallery_window) {
   if (ui_->Window(gallery_window)->get_receive_folder_pending()) return false;
 #endif
   const auto previous_server = GetSignalServerSettings(*config_center_);
+  const auto previous_account_service = config_center_->GetAccountServiceUrl();
   const bool saved = PersistSettingsFromUi(gallery_window);
   const bool server_changed = previous_server != GetSignalServerSettings(*config_center_);
+  const bool account_service_changed =
+      previous_account_service != config_center_->GetAccountServiceUrl();
   // Individual settings are committed separately. Even if a later setter
   // fails, the saved endpoint and preview preference already apply.
   if (saved || server_changed) ApplySettingsFromConfig(server_changed);
   else settings_.ApplyPreviewPreference();
+  if (saved && account_service_changed) {
+#ifdef __APPLE__
+    const auto previousGeneration = account_credentials_generation_;
+    InitializeAccountSession();
+    account_credentials_generation_ = previousGeneration + 1;
+    last_host_synced_refresh_token_.clear();
+    account_had_persistent_credential_ = false;
+    account_credentials_clear_pending_ = false;
+    if (!config_center_->GetAccountServiceUrl().empty()) {
+      StartAccountAction([this] {
+        if (!account_session_.LoadPersistentCredential())
+          return AccountOperationResult{true, false, {}, {}};
+        return account_session_.ReloadAccountData();
+      });
+    }
+#else
+    const auto previousGeneration = account_credentials_generation_;
+    InitializeAccountSession();
+    account_credentials_generation_ = std::max(
+        previousGeneration + 1, account_session_.CredentialGeneration());
+    account_session_.SetCredentialGeneration(account_credentials_generation_);
+    last_host_synced_refresh_token_.clear();
+    account_had_persistent_credential_ = account_session_.HasPersistentCredential();
+    account_credentials_clear_pending_ = account_session_.CredentialClearPending();
+    if (account_had_persistent_credential_ && managed_host_frontend_)
+      account_credentials_sync_pending_ = true;
+    if (!config_center_->GetAccountServiceUrl().empty() &&
+        account_session_.HasPersistentCredential()) {
+      StartAccountAction([this] { return account_session_.ReloadAccountData(); });
+    }
+#endif
+  }
   if (saved) {
     ResetSettingsUi(gallery_window);
     ui_->gallery_synced = {};
@@ -5394,8 +5934,7 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         "无法读取设备身份或可信列表，请修复后再启用。", localization_language_index_)));
     return false;
   }
-  const bool has_endpoint = main->get_self_hosted_enabled() ||
-      !std::string(main->get_server_host()).empty() ||
+  const bool has_endpoint = !std::string(main->get_server_host()).empty() ||
       !std::string(main->get_server_port()).empty();
   if (has_endpoint && !ValidateSelfHostedSettingsFromUi(gallery_window)) {
     main->set_settings_tab(0);
@@ -5424,6 +5963,8 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   }
   if ((has_endpoint && config_center_->SetServerEndpoint(
           std::string(main->get_server_host()), *ParsePort(main->get_server_port())) != 0) ||
+      config_center_->SetAccountServiceUrl(
+          std::string(main->get_account_service_url())) != 0 ||
       config_center_->SetSelfHosted(main->get_self_hosted_enabled()) != 0) {
     if (wall_changed && !previous_wall.Save(shared_wall_path))
       LOG_ERROR("Failed to restore DeskHub settings after common save failure");
@@ -5673,6 +6214,9 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
   std::snprintf(file_transfer_save_path_buf_, sizeof(file_transfer_save_path_buf_), "%s", path.c_str());
   const auto host = config_center_->GetSignalServerHost();
   std::snprintf(signal_server_ip_self_, sizeof(signal_server_ip_self_), "%s", host.c_str());
+  const auto accountService = config_center_->GetAccountServiceUrl();
+  std::snprintf(account_service_url_self_, sizeof(account_service_url_self_), "%s",
+                accountService.c_str());
   const int port = config_center_->GetSignalServerPort();
   const auto port_text = port > 0 ? std::to_string(port) : std::string{};
   std::snprintf(signal_server_port_self_, sizeof(signal_server_port_self_), "%s", port_text.c_str());
@@ -5742,12 +6286,17 @@ void GuiApplication::ConnectFromUi(const std::string& input) {
     return;
   }
   ui_->main->set_connection_input_error("");
+  if (!account_session_.IdConnectionsAllowed()) {
+    ui_->main->set_connection_input_error(UiText(localization::Literal(
+        "请先登录账号并完成本机设备绑定", localization_language_index_)));
+    ShowAccountWindow();
+    return;
+  }
   if (auto existing = FindRemoteSession(remote_id);
       existing && !existing->closing_ && existing->connection_established_) {
     ShowStreamWindow(existing);
     return;
   }
-
   for (const auto& [_, connection] : recent_connections_) {
     if (connection.remote_id == remote_id) {
       ConnectTo(remote_id, connection.password.c_str(),
@@ -6423,6 +6972,10 @@ bool GuiApplication::AddGalleryDevice(const std::string& input,
     id = gallery::Workspace::NormalizeId(input);
     if (!gallery::Workspace::ValidId(id))
       return error("请输入有效的 9 位设备 ID");
+    if (!account_session_.IdConnectionsAllowed()) {
+      ShowAccountWindow();
+      return error("请先登录账号并完成本机设备绑定");
+    }
     if (password.empty() || password.size() > 6 ||
         password.find_first_not_of(
             "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") !=
@@ -6814,6 +7367,12 @@ void GuiApplication::GalleryAction(const std::string& action,
     ui_->wall->set_gallery_group_controlling(false);
   } else if (action == "control" || action == "group-control") {
     ReleaseControl();
+    if (!account_session_.IdConnectionsAllowed()) {
+      ui_->wall->set_gallery_notice(UiText(localization::Literal(
+          "请先登录账号并完成本机设备绑定", localization_language_index_)));
+      ShowAccountWindow();
+      return;
+    }
     auto props = FindRemoteSession(value);
     if (value != ui_->gallery_focus || !props || !props->peer_ ||
         props->closing_ ||
@@ -6911,6 +7470,13 @@ void GuiApplication::GalleryAction(const std::string& action,
         if (ec) queued_file.status = RemoteSession::FileTransferStatus::Failed;
       }
       for (const auto& id : ids) {
+        if (action == "connect" && gallery::Workspace::ValidId(id) &&
+            !account_session_.IdConnectionsAllowed()) {
+          ui_->wall->set_gallery_notice(UiText(localization::Literal(
+              "请先登录账号并完成本机设备绑定", localization_language_index_)));
+          ShowAccountWindow();
+          continue;
+        }
         if (action == "connect" && !value.empty()) {
           if (auto props = FindRemoteSession(id);
               props && props->connection_auth_.Get().password_required) {
@@ -7362,6 +7928,15 @@ void GuiApplication::SyncGallery() {
   bool remember_lan_password = false;
   for (auto& operation : ui_->batch_operations) {
     if (operation.state == OperationState::Queued && running < 4) {
+      if (operation.action == "connect" &&
+          gallery::Workspace::ValidId(operation.id) &&
+          !account_session_.IdConnectionsAllowed()) {
+        operation.state = OperationState::Finished;
+        ui_->wall->set_gallery_notice(UiText(localization::Literal(
+            "请先登录账号并完成本机设备绑定", localization_language_index_)));
+        ShowAccountWindow();
+        continue;
+      }
       if (operation.action == "connect" && Thumbnail::IsLanRecordId(operation.id)) {
         if (const auto active = FindRemoteSession(operation.id)) {
           active->wall_managed_ = true;

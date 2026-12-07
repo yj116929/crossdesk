@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "500000000000000000000001"
-               BuildableName = "CrossDeskMobile.app"
+               BuildableName = "PerchDesk.app"
                BlueprintName = "CrossDeskMobile"
                ReferencedContainer = "container:CrossDeskMobile.xcodeproj">
             </BuildableReference>
@@ -46,7 +46,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "500000000000000000000001"
-            BuildableName = "CrossDeskMobile.app"
+            BuildableName = "PerchDesk.app"
             BlueprintName = "CrossDeskMobile"
             ReferencedContainer = "container:CrossDeskMobile.xcodeproj">
          </BuildableReference>
@@ -63,7 +63,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "500000000000000000000001"
-            BuildableName = "CrossDeskMobile.app"
+            BuildableName = "PerchDesk.app"
             BlueprintName = "CrossDeskMobile"
             ReferencedContainer = "container:CrossDeskMobile.xcodeproj">
          </BuildableReference>

@@ -29,7 +29,7 @@ bool IsDeveloperIdProcess() {
   SecCodeRef code = nullptr;
   SecRequirementRef requirement = nullptr;
   const auto compiled = SecRequirementCreateWithString(
-      CFSTR("anchor apple generic and identifier \"cn.crossdesk.app\" and "
+      CFSTR("anchor apple generic and identifier \"top.pigperch.perchdesk\" and "
             "certificate 1[field.1.2.840.113635.100.6.2.6] exists and "
             "certificate leaf[field.1.2.840.113635.100.6.1.13] exists"),
       kSecCSDefaultFlags, &requirement);
@@ -42,7 +42,7 @@ bool IsDeveloperIdProcess() {
 }
 
 bool KnownBundleId(const std::string& value) {
-  return value == "cn.crossdesk.app" || value == "cn.crossdesk.CrossDesk" ||
+  return value == "top.pigperch.perchdesk" || value == "cn.crossdesk.app" || value == "cn.crossdesk.CrossDesk" ||
          value == "com.crossdesk.app" || value == "com.crossdesk.CrossDesk" ||
          value == "com.kunkundi.crossdesk" || value == "com.kunkundi.CrossDesk";
 }
@@ -94,9 +94,14 @@ MacPermissionMigrationResult Migrate(bool retry) {
   if (migration.at("schema") != 1 || !uuid || !KnownBundleId(bundle_id)) {
     throw std::runtime_error("Invalid permission migration marker contents");
   }
-  if (![NSBundle.mainBundle.bundlePath isEqualToString:@(app_path.c_str())]) return {};
+  const std::filesystem::path current_app(NSBundle.mainBundle.bundlePath.UTF8String);
+  const std::filesystem::path expected_app(app_path);
+  const bool renamed_legacy_app = current_app.filename() == "PerchDesk.app" &&
+      expected_app.filename() == "CrossDesk.app" &&
+      current_app.parent_path() == expected_app.parent_path();
+  if (current_app != expected_app && !renamed_legacy_app) return {};
   if (geteuid() == 0) {
-    throw std::runtime_error("Run CrossDesk as the logged-in user to migrate permissions");
+    throw std::runtime_error("Run PerchDesk as the logged-in user to migrate permissions");
   }
 
   platform::SingleInstanceGuard guard("CrossDeskPermissionMigration");

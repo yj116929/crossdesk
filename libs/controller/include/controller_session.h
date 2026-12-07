@@ -13,6 +13,7 @@
 #include <minirtc.h>
 #include <mutex>
 #include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <remote_action.h>
@@ -54,8 +55,8 @@ private:
   uint64_t generation_ = 0, received_ = 0, dropped_ = 0, invalid_ = 0;
 };
 struct SessionOptions {
-  std::string host = "api.crossdesk.cn", log_directory;
-  int port = 9099, display = 0, fps = 8;
+  std::string host, log_directory;
+  int port = 0, display = 0, fps = 8;
   int preview_width = 1920, preview_height = 1080;
   int quality = 2, max_bitrate_bps = 6000000;
   bool hardware_acceleration = false;
@@ -65,10 +66,10 @@ struct SessionOptions {
 // regularly. Library callbacks only enqueue bounded events or copy one frame.
 class ControllerSession {
 public:
-  ControllerSession() = default;
+  ControllerSession();
   ~ControllerSession();
   void Connect(SessionOptions options, std::string device,
-               std::string password);
+               std::string password, nlohmann::json account_auth = {});
   void Tick();
   void Disconnect();
   bool SelectDisplay(int index, bool preserve_input = false);
@@ -130,7 +131,11 @@ private:
   static void Network(const char *, size_t, MiniRtcTraversalMode,
                       const MiniRtcNetTrafficStats *, const char *, size_t,
                       void *);
+  static int ExchangeSignal(MiniRtcSignalExchangeStage, const char *, size_t,
+                           char *, size_t, void *);
+  struct AccountSignalLogin;
   SessionOptions options_;
+  std::unique_ptr<AccountSignalLogin> account_login_;
   MiniRtcPeerPtr *peer_ = nullptr;
   std::string state_ = "idle", error_, device_, password_, client_id_;
   nlohmann::json remote_capabilities_ = nlohmann::json::object();

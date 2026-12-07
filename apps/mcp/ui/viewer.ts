@@ -53,8 +53,8 @@ root.innerHTML = `
           <div id="saved-unlock-field" hidden><label for="saved-unlock-password">系统锁屏密码</label><input id="saved-unlock-password" type="password" autocomplete="off" maxlength="256"></div>
         </details>
         <details id="advanced"><summary>高级设置</summary>
-          <label for="server">服务器</label><input id="server" value="api.crossdesk.cn" autocomplete="off">
-          <div class="row"><div><label for="port">端口</label><input id="port" type="number" min="1" max="65535" value="9099"></div><div><label for="display">显示器索引</label><input id="display" type="number" min="0" max="63" value="0"></div></div>
+          <label for="server">自建服务器</label><input id="server" value="" autocomplete="off" required>
+          <div class="row"><div><label for="port">端口</label><input id="port" type="number" min="1" max="65535" value=""></div><div><label for="display">显示器索引</label><input id="display" type="number" min="0" max="63" value="0"></div></div>
         </details>
       </fieldset>
       <button id="connect" type="button" class="primary" disabled><span id="connect-label">授权并连接</span>${icon("arrow")}</button>
@@ -333,7 +333,7 @@ function deviceChanged() {
   input("server").disabled = input("port").disabled = saved;
   input("password").placeholder = saved
     ? "留空使用已保存的密码"
-    : "输入远端访问密码";
+    : "同账号已绑定设备可留空，其他设备输入访问密码";
 }
 select("device").onchange = deviceChanged;
 input("save").onchange = () => {

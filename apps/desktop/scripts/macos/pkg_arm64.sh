@@ -4,25 +4,35 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 APP_NAME="crossdesk"
-APP_NAME_UPPER="CrossDesk"
+APP_NAME_UPPER="PerchDesk"
+APP_BUNDLE_NAME="PerchDesk"
+APP_ONLY=false
 EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/crossdesk"
 PLATFORM="macos"
 ARCH="arm64"
 BINARY_ARCH="arm64"
-IDENTIFIER="cn.crossdesk.app"
+IDENTIFIER="top.pigperch.perchdesk"
 ICON_PATH="${PROJECT_ROOT}/apps/desktop/resources/macos/crossdesk.icns"
 MACOS_MIN_VERSION="14.0"
 
-if [[ $# -ne 1 ]]; then
-    echo "Usage: $0 <version>" >&2
+if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && "$2" != "--app-only" ) ]]; then
+    echo "Usage: $0 <version> [--app-only]" >&2
     exit 2
+fi
+if [[ $# -eq 2 ]]; then
+    APP_ONLY=true
+fi
+
+if [[ -z "${CROSSDESK_MACOS_SIGN_IDENTITY:-}" ]]; then
+    python3 "$SCRIPT_DIR/ensure_local_signing_identity.py"
+    export CROSSDESK_MACOS_SIGN_IDENTITY="PerchDesk Local Developer"
 fi
 
 # For distribution, configure both full Developer ID certificate names.
 # Setting CROSSDESK_MACOS_NOTARY_PROFILE also notarizes and staples the pkg.
 PRODUCT_SIGN_ARGS=()
-if [[ -n "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" || -n "${CROSSDESK_MACOS_NOTARY_PROFILE:-}" ||
-      "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
+if [[ "$APP_ONLY" != true && ( "${CROSSDESK_MACOS_SIGN_IDENTITY:-}" == "Developer ID Application: "* ||
+      -n "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" || -n "${CROSSDESK_MACOS_NOTARY_PROFILE:-}" ) ]]; then
     if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:-}" != "Developer ID Application: "* ||
           "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" != "Developer ID Installer: "* ]]; then
         echo "Signed packaging requires CROSSDESK_MACOS_SIGN_IDENTITY and CROSSDESK_MACOS_INSTALLER_IDENTITY." >&2
@@ -59,18 +69,18 @@ normalize_app_version() {
 
 APP_VERSION="$(normalize_app_version "$1")"
 
-APP_BUNDLE="${APP_NAME_UPPER}.app"
+APP_BUNDLE="${APP_BUNDLE_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-INSTALLER_TITLE="${APP_NAME_UPPER} ${APP_VERSION}"
+INSTALLER_TITLE="PerchDesk ${APP_VERSION}"
 
 PKG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.pkg"
 DMG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.dmg"
-VOL_NAME="Install ${APP_NAME_UPPER}"
+VOL_NAME="Install ${APP_BUNDLE_NAME}"
 
 echo "delete old files"
-rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts CrossDesk_dmg_temp
+rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts PerchDesk_dmg_temp
 
 mkdir -p build_pkg_temp
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
@@ -81,8 +91,8 @@ chmod +x "${MACOS_DIR}/crossdesk_updater"
 chmod +x "${MACOS_DIR}/${APP_NAME_UPPER}"
 
 if [ -f "${ICON_PATH}" ]; then
-    cp "${ICON_PATH}" "${RESOURCES_DIR}/crossedesk.icns"
-    ICON_KEY="<key>CFBundleIconFile</key><string>crossedesk.icns</string>"
+    cp "${ICON_PATH}" "${RESOURCES_DIR}/PerchDesk.icns"
+    ICON_KEY="<key>CFBundleIconFile</key><string>PerchDesk.icns</string>"
 else
     ICON_KEY=""
 fi
@@ -94,9 +104,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>${APP_NAME_UPPER}</string>
+    <string>PerchDesk</string>
     <key>CFBundleDisplayName</key>
-    <string>${APP_NAME_UPPER}</string>
+    <string>PerchDesk</string>
     <key>CFBundleIdentifier</key>
     <string>${IDENTIFIER}</string>
     <key>CFBundleVersion</key>
@@ -128,11 +138,30 @@ find "${APP_BUNDLE}" -name '._*' -delete
 
 echo ".app created successfully."
 
+if [[ "$APP_ONLY" == true ]]; then
+    OUTPUT_DIR="${PROJECT_ROOT}/build/artifacts"
+    OUTPUT_APP="${OUTPUT_DIR}/PerchDesk-macos-arm64-${APP_VERSION}.app"
+    mkdir -p "$OUTPUT_DIR"
+    rm -rf "$OUTPUT_APP"
+    mv "$APP_BUNDLE" "$OUTPUT_APP"
+    codesign --verify --deep --strict "$OUTPUT_APP"
+    lipo "$OUTPUT_APP/Contents/MacOS/${APP_NAME_UPPER}" -verify_arch "$BINARY_ARCH"
+    echo "macOS app bundle ready: $OUTPUT_APP"
+    exit 0
+fi
+
 mkdir -p build_pkg_scripts
 install -m 0755 "${SCRIPT_DIR}/autostart_postinstall.sh" build_pkg_scripts/postinstall
-if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
+if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:-}" == "Developer ID Application: "* ]]; then
     install -m 0755 "${SCRIPT_DIR}/tcc_migration_preinstall.sh" build_pkg_scripts/preinstall
 fi
+
+PKG_ROOT="build_pkg_temp/root"
+COMPONENT_PLIST="build_pkg_temp/components.plist"
+mkdir -p "${PKG_ROOT}/Applications"
+ditto "${APP_BUNDLE}" "${PKG_ROOT}/Applications/${APP_BUNDLE}"
+pkgbuild --analyze --root "${PKG_ROOT}" "${COMPONENT_PLIST}"
+/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "${COMPONENT_PLIST}"
 
 mkdir -p build_pkg_resources
 cat > build_pkg_resources/welcome.html <<EOF
@@ -161,10 +190,10 @@ cat > build_pkg_resources/welcome.html <<EOF
 </head>
 <body>
     <h1>欢迎安装 ${INSTALLER_TITLE}</h1>
-    <p>CrossDesk 需要 macOS ${MACOS_MIN_VERSION} 或更高版本，将安装到“应用程序”文件夹。</p>
-    <p>首次启动时，CrossDesk 会引导你在系统设置中授予必要权限，包括辅助功能、录屏与系统录音等。</p>
+    <p>PerchDesk 需要 macOS ${MACOS_MIN_VERSION} 或更高版本，将安装到“应用程序”文件夹。</p>
+    <p>首次启动时，PerchDesk 会引导你在系统设置中授予必要权限，包括辅助功能、录屏与系统录音等。</p>
     <p>正式签名版本正常升级时会保留已有权限。从未签名或 ad-hoc 旧版升级后，请退出旧版并启动新版。新版会迁移当前用户的录屏与辅助功能授权，并引导你重新授权。遇到异常可在“设置 → 系统权限”中重试或稍后处理。</p>
-    <p>安装完成后，请从“应用程序”文件夹启动 CrossDesk。</p>
+    <p>安装完成后，请从“应用程序”文件夹启动 PerchDesk。</p>
 </body>
 </html>
 EOF
@@ -173,8 +202,9 @@ echo "building pkg..."
 pkgbuild \
   --identifier "${IDENTIFIER}" \
   --version "${APP_VERSION}" \
-  --install-location "/Applications" \
-  --component "${APP_BUNDLE}" \
+  --install-location "/" \
+  --root "${PKG_ROOT}" \
+  --component-plist "${COMPONENT_PLIST}" \
   --scripts build_pkg_scripts \
   build_pkg_temp/${APP_NAME}-component.pkg
 

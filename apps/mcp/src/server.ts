@@ -18,6 +18,7 @@ import { Sessions, type View } from "./sessions.js";
 import { BrowserPanel } from "./browser.js";
 import { browserHost } from "./browser-host.js";
 import { TerminalPanel } from "./terminal.js";
+import { AccountClient } from "./account.js";
 import { uiAction, uiSchemas, type UIAction } from "./ui-actions.js";
 import {
   id,
@@ -79,6 +80,7 @@ export function createServer(
   sessions: Sessions,
   browser: BrowserPanel,
   terminal: TerminalPanel,
+  account?: AccountClient,
 ): McpServer {
   const server = new McpServer(
     { name: "crossdesk-mcp", version: VERSION },
@@ -175,10 +177,83 @@ export function createServer(
     else server.registerTool(name, config, (p, ctx) => run(p as Data, ctx));
   };
   add(
+    "crossdesk_account_status",
+    z.strictObject({}),
+    "Return the current self-hosted account identity without exposing tokens. ID connections require a signed-in and bound account installation.",
+    async () => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      const result = await account.currentAccount();
+      return output({ signed_in: true, user: result.user, installation_id: result.installationId,
+        relay_available: result.relayAvailable === true });
+    },
+    { readOnly: true },
+  );
+  add(
+    "crossdesk_account_devices",
+    z.strictObject({}),
+    "List only devices bound to the currently authenticated account, including host online status. This endpoint is authenticated by the self-hosted account service.",
+    async () => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      return output({ installations: await account.accountDirectory() });
+    },
+    { readOnly: true },
+  );
+  add(
+    "crossdesk_account_remove_device",
+    z.strictObject({ installation_id: z.string().regex(/^[A-Za-z0-9_-]{24}$/) }),
+    "Revoke one of the current account's client installations. The account service verifies ownership and signals immediate disconnect.",
+    async ({ installation_id }) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      await account.removeInstallation(installation_id);
+      return output({ revoked: true, installation_id });
+    },
+  );
+  add(
+    "crossdesk_admin_accounts",
+    z.strictObject({ page: z.int().min(1).default(1), page_size: z.int().min(1).max(100).default(50) }),
+    "List a page of accounts. The account service validates the caller's administrator role.",
+    async ({ page, page_size }) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      return output(await account.adminAccounts(page, page_size));
+    },
+    { readOnly: true },
+  );
+  add(
+    "crossdesk_admin_registration_emails",
+    z.strictObject({ operation: z.enum(["list", "allow", "remove"]), email: z.string().email().optional() }),
+    "List or update the registration allowlist. Every operation is checked by the account service for administrator permission.",
+    async ({ operation, email }) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      if (operation === "list") return output({ emails: await account.registrationEmails() });
+      if (!email) throw new Failure("INVALID_ARGUMENT");
+      return output(await account.setRegistrationEmail(email, operation === "allow"));
+    },
+  );
+  add(
+    "crossdesk_admin_set_turn_access",
+    z.strictObject({ account_id: z.string().regex(/^[A-Za-z0-9_-]{24}$/), enabled: z.boolean() }),
+    "Change one account's TURN access. The account service validates administrator permission and the signal server receives the versioned update.",
+    async ({ account_id, enabled }) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      return output(await account.setTurnAccess(account_id, enabled));
+    },
+  );
+  add(
+    "crossdesk_admin_disable_account",
+    z.strictObject({ account_id: z.string().regex(/^[A-Za-z0-9_-]{24}$/) }),
+    "Disable an account and revoke its sessions and installations. The account service checks administrator role.",
+    async ({ account_id }) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      return output(await account.disableAccount(account_id));
+    },
+  );
+  add(
     "crossdesk_open",
     z.strictObject({ device_alias: alias.optional() }),
     "Open CrossDesk so the user can choose a device, enter its password, and authorize this session. In Codex, defaults to browser_launch_url: immediately open it in the host sidebar without reading the launcher file or asking the user to request the sidebar. DeepSeek Harness Desktop returns an HTTP browser_launch_url handled automatically by the CrossDesk MCP plugin’s built-in sidebar integration; without that plugin, provide its installation instructions or a Markdown link for Open in sidebar. Other clients default to the local environment and system browser; explicit settings take precedence. Headless terminal environments return terminal_command, which you must show to the user to run in a separate terminal. Never run the terminal viewer in a captured tool-output channel. Returns immediately. To continue a pending remote task, call crossdesk_get_session with the returned view_id and wait_ms: 25000; no chat confirmation is needed.",
     async (p, ctx) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      await account.requireSignedIn();
       if (p.device_alias) await sessions.store.device(p.device_alias);
       const v = sessions.create(
         sessions.choose(supported(ctx), !!host(ctx)),
@@ -196,6 +271,8 @@ export function createServer(
     z.strictObject({ view_id: id.optional() }),
     "Open or reissue the local browser panel using the configured launch mode. In host mode (the Codex and DeepSeek Harness default), open browser_launch_url in the host sidebar without fetching the launcher contents. The CrossDesk MCP plugin’s built-in sidebar integration opens it automatically in DeepSeek Harness Desktop. Use the existing view_id to renew an expired launcher without creating another remote connection. Strict apps/off policies deny browser fallback.",
     async (p, ctx) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      await account.requireSignedIn();
       if (!["auto", "browser"].includes(sessions.policy))
         throw new Failure("PANEL_POLICY_DENIED");
       const v = p.view_id
@@ -215,8 +292,12 @@ export function createServer(
   add(
     "crossdesk_list_devices",
     z.strictObject({}),
-    "List the local saved device book and persistent authorization, without credentials. This is not online discovery.",
-    async () => output({ devices: await sessions.store.list() }),
+    "List devices bound to the current account and the local saved target-device credential book. The account-owned host list is server-derived and only available after sign-in.",
+    async () => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      await account.requireSignedIn();
+      return output({ installations: await account.accountDirectory(), saved_targets: await sessions.store.list() });
+    },
     { readOnly: true },
   );
   add(
@@ -228,6 +309,8 @@ export function createServer(
     }),
     "Connect only a saved, previously authorized device with available credentials. In Codex, defaults to browser_launch_url: immediately open it in the host sidebar even when the remote connection is already ready. DeepSeek Harness Desktop returns an HTTP launcher opened by the CrossDesk MCP plugin’s built-in sidebar integration. Do not fetch or read the launcher contents. AUTH_REQUIRED means the user must authorize through the panel or setup.",
     async (p, ctx) => {
+      if (!account) throw new Failure("ACCOUNT_SERVICE_NOT_CONFIGURED");
+      await account.requireSignedIn();
       const selected = sessions.choose(supported(ctx), !!host(ctx));
       // Reserve panel capacity before starting a connection. Once connected,
       // panel setup errors must not hide the live session from the caller.

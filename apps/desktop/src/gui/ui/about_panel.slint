@@ -25,7 +25,6 @@ export global AboutStrings {
     out property <string> notices: GalleryStrings.texts[133];
     out property <string> view-source: GalleryStrings.texts[134];
     out property <string> back: GalleryStrings.texts[135];
-    out property <string> special-sponsors: GalleryStrings.texts[212];
 }
 
 export component AboutNavigationGroup inherits FlatSurface {
@@ -215,7 +214,7 @@ export component AboutPanel inherits SettingsDialog {
                 }
                 AboutNavigationRow {
                     title: GalleryStrings.texts[144]; external: true;
-                    clicked => { root.open-link("https://crossdesk.cn"); }
+                    clicked => { root.open-link("https://github.com/yj116929/crossdesk/releases"); }
                 }
             }
         }

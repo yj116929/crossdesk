@@ -20,7 +20,7 @@
 安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK 和“适用于 Windows 的 C++ Clang 编译器”组件，并安装 Xmake。Windows x64 的 libyuv 使用 clang-cl 编译，以启用 SIMD 图像转换和缩放；主程序仍使用 MSVC。在开发者 PowerShell 中执行：
 
 ```powershell
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 xmake f -c -p windows -a x64 -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy crossdesk
@@ -42,7 +42,7 @@ xmake r crossdesk
 安装 Xcode 及其命令行工具、Xmake，然后执行：
 
 ```bash
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 xmake f -c -m release --target_minver=14.0 --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy crossdesk
@@ -50,6 +50,24 @@ xmake r crossdesk
 ```
 
 当前 CI 对 Intel 与 Apple Silicon 均设置 macOS 14.0 为最低目标版本，使用的 Xcode/SDK 版本见 [CI 工作流](../.github/workflows/build.yml)。打包时按本机架构执行一个脚本：
+
+Apple Silicon 本机可直接构建 `.app` 应用包，产物位于 `build/artifacts/PerchDesk-macos-arm64-<版本>.app`：
+
+```bash
+# 首次使用。将 PerchDesk 本机签名身份加入登录钥匙串。
+python3 apps/desktop/scripts/macos/ensure_local_signing_identity.py
+./apps/desktop/scripts/macos/build_app_arm64.sh
+```
+
+本机测试包默认复用该签名身份。首次签名时按 macOS 提示允许 `codesign` 使用私钥。旧版 ad-hoc 应用切换到该证书时需重新授权一次。后续用同一签名身份构建，并完全退出旧应用后原路径覆盖。权限在「设置 → 系统权限」中检查。
+
+安装器 `.pkg` 仍可通过下方原有脚本生成。版本从 Android 客户端配置读取，并检查 macOS 客户端版本一致：
+
+```bash
+./apps/desktop/scripts/macos/build_and_package_arm64.sh
+```
+
+测试包写入 `build/artifacts/PerchDesk-macos-arm64-<版本>.pkg`。Android Debug 测试包可在仓库根目录运行 `./apps/android/scripts/package_debug.sh`，产物写入 `apps/android/build/artifacts/`。两端脚本都执行串行构建，适合本机测试。
 
 ```bash
 # Apple Silicon
@@ -66,7 +84,7 @@ Developer ID 安装包通过 `preinstall` 检查覆盖前的旧应用。检测�
 
 ### Developer ID 签名与公证
 
-默认打包对应用使用 ad-hoc 签名，不签名安装包，适用于本地开发。对外分发时，需要在钥匙串安装同一团队的 `Developer ID Application`、`Developer ID Installer` 证书及对应私钥，并设置以下环境变量（替换证书名称与团队 ID）：
+未配置 Developer ID 时，安装包本身不签名。需要临时 ad-hoc 构建时，可显式设置 `CROSSDESK_MACOS_SIGN_IDENTITY=-`。对外分发时，需要在钥匙串安装同一团队的 `Developer ID Application`、`Developer ID Installer` 证书及对应私钥，并设置以下环境变量（替换证书名称与团队 ID）：
 
 ```bash
 export CROSSDESK_MACOS_SIGN_IDENTITY='Developer ID Application: Your Organization (TEAMID)'
@@ -152,7 +170,7 @@ Ubuntu 20.04 默认的 GCC 9 缺少 Slint C++ API 所需的部分 C++20 标准�
 下载子模块并编译 Release 版本：
 
 ```bash
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 
 # 已经克隆过仓库时执行这一行

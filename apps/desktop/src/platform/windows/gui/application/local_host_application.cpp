@@ -4,6 +4,7 @@
 #include <stream_names.h>
 #include <web_clipboard_protocol.h>
 #include <algorithm>
+#include <cctype>
 #include <tuple>
 
 #include "interactive_desktop.h"
@@ -228,6 +229,43 @@ void GuiApplication::TickLocalHost() {
                    local_gui_ready_ ? "attached" : "detached");
           continue;
         }
+        if (op == "account_credentials") {
+          const auto token = message.value("refresh_token", std::string{});
+          const auto serviceUrl = message.value("service_url", std::string{});
+          const auto generation = message.value("generation", uint64_t{0});
+          const bool validToken = token.size() == 43 && std::all_of(token.begin(), token.end(),
+              [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '-'; });
+          if (serviceUrl == config_center_->GetAccountServiceUrl() && validToken &&
+              generation >= unattended_account_credential_generation_) {
+            unattended_account_credential_generation_ = generation;
+            account_session_.SetCredentialGeneration(generation);
+            unattended_account_credential_update_ = token;
+            unattended_account_credential_clear_pending_ = false;
+            unattended_account_credential_revoked_ = false;
+          }
+          continue;
+        }
+        if (op == "account_credentials_clear") {
+          const auto generation = message.value("generation", uint64_t{0});
+          if (message.value("service_url", std::string{}) ==
+                  config_center_->GetAccountServiceUrl() &&
+              generation >= unattended_account_credential_generation_) {
+            unattended_account_credential_generation_ = generation;
+            account_session_.SetCredentialGeneration(generation);
+            unattended_account_credential_update_.clear();
+            unattended_account_credential_clear_pending_ = true;
+            unattended_account_credential_clear_ack_pending_ = true;
+            unattended_account_credential_clear_ack_generation_ = generation;
+            unattended_account_credential_clear_ack_url_ =
+                message.value("service_url", std::string{});
+            unattended_account_credential_revoked_ = false;
+          }
+          continue;
+        }
+        if (op == "account_credentials_read") {
+          unattended_account_credential_read_pending_ = true;
+          continue;
+        }
         if (!local_gui_ready_) continue;
         if (op == "privacy_cursor") {
           if (message.contains("requested"))
@@ -281,6 +319,7 @@ void GuiApplication::TickLocalHost() {
             error("Invalid host password");
         } else if (op == "config") {
           const auto previous = config_center_->ExportSharedHostConfig();
+          const auto previousAccountService = config_center_->GetAccountServiceUrl();
           const auto server = ServerSettings(*config_center_);
           bool ok = config_center_->ApplySharedHostConfig(message.at("config")) == 0;
           const bool reconnect = server != ServerSettings(*config_center_);
@@ -291,6 +330,8 @@ void GuiApplication::TickLocalHost() {
           if (ok) {
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                                            host_cursor_preference_);
+            if (previousAccountService != config_center_->GetAccountServiceUrl())
+              unattended_account_session_changed_ = true;
             ok = PublishSharedIdentity(true);
             ApplySettingsFromConfig(reconnect);
             TickControllerTrust();
@@ -358,6 +399,7 @@ void GuiApplication::TickLocalHost() {
         local_host_->Send({{"op", "hello"},
             {"privacy_on_connect", config_center_->IsEnablePrivacyScreen()},
             {"privacy_requested", privacy_.Requested() || config_center_->IsEnablePrivacyScreen()}});
+        local_host_->Send({{"op", "account_credentials_read"}});
         if (local_reconnect_on_attach_ && GetTickCount64() < local_reconnect_deadline_)
           local_reconnect_on_attach_ = !local_host_->Send(
               {{"op", "reconnect"}, {"request", local_reconnect_request_}});
@@ -471,6 +513,42 @@ void GuiApplication::TickLocalHost() {
         const auto stream = message.at("stream").get<std::string>();
         const auto& data = message.at("bytes").get_binary();
         deliver(id, stream, reinterpret_cast<const char*>(data.data()), data.size());
+      } else if (op == "account_credentials_result") {
+        const auto generation = message.value("generation", uint64_t{0});
+        if (generation >= account_credentials_generation_) {
+          pending_host_account_generation_ = generation;
+          pending_host_account_url_ = message.value("service_url", std::string{});
+          pending_host_account_token_ = message.value("refresh_token", std::string{});
+          pending_host_account_id_ = message.value("account_id", std::string{});
+          pending_host_account_revoked_ = false;
+        }
+      } else if (op == "account_credentials_revoked") {
+        const auto generation = message.value("generation", uint64_t{0});
+        if (generation >= account_credentials_generation_) {
+          pending_host_account_generation_ = generation;
+          pending_host_account_url_ = message.value("service_url", std::string{});
+          pending_host_account_token_.clear();
+          pending_host_account_id_ = message.value("account_id", std::string{});
+          pending_host_account_revoked_ = true;
+        }
+      } else if (op == "account_credentials_missing") {
+        const auto generation = message.value("generation", uint64_t{0});
+        if (generation >= account_credentials_generation_) {
+          account_credentials_generation_ = generation;
+        }
+        pending_host_account_url_.clear();
+        pending_host_account_token_.clear();
+        pending_host_account_id_.clear();
+      } else if (op == "account_credentials_clear_ack") {
+        const auto generation = message.value("generation", uint64_t{0});
+        if (message.value("service_url", std::string{}) ==
+                account_session_.ServiceUrl() &&
+            generation >= account_credentials_generation_) {
+          account_credentials_generation_ = generation;
+          account_session_.SetCredentialGeneration(generation);
+          account_session_.SetCredentialClearPending(false);
+          account_credentials_clear_pending_ = false;
+        }
       } else if (op == "signal" && peer_events_) {
         const auto data = message.at("message").get<std::string>();
         PeerEventHandler::OnSignalMessage(data.data(), data.size(), peer_events_.get());

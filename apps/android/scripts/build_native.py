@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import re
+import sys
 
 ANDROID = Path(__file__).resolve().parents[1]
 ROOT = ANDROID.parents[1]
@@ -27,12 +28,39 @@ def find_xmake():
     return xmake
 
 
+def find_host_python():
+    configured = os.environ.get('CROSSDESK_PYTHON')
+    candidates = ((configured,) if configured else
+                  ('python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3.10', 'python3'))
+    for name in candidates:
+        python = shutil.which(name)
+        if not python:
+            continue
+        version = subprocess.check_output(
+            [python, '-c', 'import sys; print("%d.%d" % sys.version_info[:2])'],
+            text=True).strip()
+        parts = tuple(map(int, version.split('.')))
+        if parts >= (3, 10):
+            return python
+    raise SystemExit('A host Python 3.10 or newer is required for the Android native build.')
+
+
 def main(configure_only=False):
     sdk = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
                or Path.home() / 'Library/Android/sdk')
     ndk = sdk / 'ndk/28.2.13676358'
     if not ndk.is_dir():
         raise SystemExit('Install Android NDK 28.2.13676358 using SDK Manager.')
+    host_python = find_host_python()
+    host_tag = 'darwin' if sys.platform == 'darwin' else 'linux'
+    archivers = sorted((ndk / 'toolchains/llvm/prebuilt').glob(
+        f'{host_tag}-*/bin/llvm-ar'))
+    if not archivers:
+        raise SystemExit(f'Could not find the Android NDK llvm-ar for {host_tag}.')
+    ndk_ar = archivers[0]
+    ndk_ranlib = ndk_ar.with_name('llvm-ranlib')
+    if not ndk_ranlib.is_file():
+        raise SystemExit(f'Could not find the Android NDK llvm-ranlib beside {ndk_ar}.')
     xmake = find_xmake()
     if not (SOURCE / 'xmake.lua').is_file():
         raise SystemExit('Initialize the MiniRTC submodule before building.')
@@ -40,18 +68,22 @@ def main(configure_only=False):
     env['XMAKE_PKG_INSTALLDIR'] = str(CACHE / 'packages')
     env['ANDROID_NDK_HOME'] = str(ndk)
     env['ANDROID_NDK_ROOT'] = str(ndk)
+    env['AR'] = str(ndk_ar)
+    env['RANLIB'] = str(ndk_ranlib)
+    env['CROSSDESK_HOST_PYTHON'] = host_python
     env['NO_COLOR'] = '1'
     work = ANDROID / 'native'
     # Use the desktop repository policy; Xmake manages recipe initialization
     # and updates. Only installed Android packages/build products are isolated.
     subprocess.run([xmake, 'f', '-P', str(work), '-y', '-p', 'android', '-a', 'arm64-v8a',
                     '-m', 'release', '--ndk=' + str(ndk), '--ndk_sdkver=26',
-                    '--runtimes=c++_static',
+                    '--runtimes=c++_static', '--ar=' + str(ndk_ar),
+                    '--ranlib=' + str(ndk_ranlib),
                     '--policies=package.precompiled:n,package.librarydeps.strict_compatibility',
                     '-o', str(CACHE / 'build')], cwd=work, env=env, check=True)
     if configure_only:
         return
-    subprocess.run([xmake, '-P', str(work), '-y', 'crossdesk_android'], cwd=work, env=env, check=True)
+    subprocess.run([xmake, '-P', str(work), '-y', '-j1', 'crossdesk_android'], cwd=work, env=env, check=True)
 
 
 if __name__ == '__main__':

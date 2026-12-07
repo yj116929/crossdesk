@@ -29,7 +29,9 @@ crossdesk-cli doctor --json
 crossdesk-cli 123456789
 ```
 
-将示例 ID 替换为被控电脑的 9 位 ID，按提示隐藏输入密码。`doctor` 仅检查本机环境，不发起连接。更新到最新版时重新执行上述安装命令。
+首次连接会要求配置 HTTPS 账号服务地址，并通过邮箱和密码登录。注册与找回密码使用邮箱验证码。CLI 安装实例私钥与刷新凭据保存在系统 Keychain。将示例 ID 替换为被控电脑的 9 位 ID。本人账号下已绑定的设备可在访问密码隐藏提示处直接按 Enter，跨账号连接仍输入目标设备访问密码。`doctor` 仅检查本机环境，不发起连接。更新到最新版时重新执行上述安装命令。
+
+账号命令包括 `crossdesk-cli account-login`、`account-logout`、`account-devices`、`account-remove-device <安装实例ID>` 和 `account-admin`。管理员命令在终端内管理注册白名单、分页账号、TURN 权限和账号禁用。账号 API 地址可以通过 `--account-api-url https://账号服务地址` 配置，也可以使用 `CROSSDESK_ACCOUNT_API_URL` 环境变量。
 
 无需全局安装时，使用 `npx`，首次运行会下载对应平台包：
 
@@ -49,10 +51,12 @@ npx @chunkdash/crossdesk-cli@latest 123456789
 xmake f -y --CROSSDESK_BUILD_DESKTOP=n --CROSSDESK_BUILD_CLI=y --USE_CUDA=n -m release
 xmake build crossdesk-cli
 xmake run crossdesk-cli doctor --json
-xmake run crossdesk-cli 123456789 --quality high --zoom native
+npm install --prefix apps/cli
+export CROSSDESK_NATIVE_BINARY=/absolute/path/to/build/<platform>/<arch>/release/crossdesk-cli
+node apps/cli/npm/cli.cjs 123456789 --server your-server.example
 ```
 
-构建后可直接运行 `build/<platform>/<arch>/release/crossdesk-cli`，也可将对应目录加入 PATH；Windows 的文件名为 `crossdesk-cli.exe`。
+原生程序可独立运行 `doctor`。远控连接通过 npm 启动器运行，由启动器提供账号认证、Keychain 和终端账号管理；设置 `CROSSDESK_NATIVE_BINARY` 后即可使用本地构建产物。Windows 原生文件名为 `crossdesk-cli.exe`。
 
 ### 常用连接命令
 
@@ -87,7 +91,7 @@ crossdesk-cli 123456789 --display 1
 
 ## 功能范围与更多帮助
 
-CLI 仅控制远程电脑，不提供音频播放、文件传输、剪贴板同步或 IP 直连，也不能连接开启可信设备限制的电脑。被控端需要有可用桌面，自托管服务器需支持 CLI 临时身份。
+CLI 仅控制远程电脑，不提供音频播放、文件传输、剪贴板同步或 IP 直连。ID 连接需要已登录并绑定的账号安装实例，目标仍使用 9 位设备 ID 与目标访问密码。被控端需要有可用桌面，信令端和账号端均须配置为自建服务。
 
 - [终端使用指南](docs/terminal-client.md)：参数、显示、输入、Pi 扩展和故障排查。
 - [npm 安装与分发](docs/npm-distribution.md)：平台要求、旧版迁移、打包和发布。

@@ -22,6 +22,7 @@
 #include <mobile_game_input.h>
 #include "mobile_direct_connection.h"
 #include "../../../libs/controller/include/mobile_device_trust.h"
+#include "../../../libs/controller/include/signal_server_capabilities.h"
 #include "file_transfer_session.h"
 #include "latest_frame_worker.h"
 #include "video_picture.h"
@@ -52,9 +53,11 @@ struct Session;
 using android_controller::VideoPicture;
 void RenderVideo(Session* s, VideoPicture picture);
 struct CallbackContext { Session* owner; bool controller; };
+int AccountSignalExchange(MiniRtcSignalExchangeStage stage,const char* message,size_t size,
+                          char* response,size_t capacity,void* user);
 struct Session {
   jobject owner = nullptr;
-  jmethodID event_method, audio_method, frame_method;
+  jmethodID event_method, audio_method, frame_method, account_exchange_method;
   mobile_controller::DirectConnection direct;
   MiniRtcPeerPtr* identity = nullptr;
   MiniRtcPeerPtr* controller = nullptr;
@@ -296,6 +299,29 @@ void RenderVideo(Session* s, VideoPicture picture) {
     if (scope.env->ExceptionCheck()) scope.env->ExceptionClear();
   }
 }
+int AccountSignalExchange(MiniRtcSignalExchangeStage stage,const char* message,size_t size,
+                          char* response,size_t capacity,void* user) {
+  auto* context=static_cast<CallbackContext*>(user);
+  if(!context||!context->owner||!message||size>1024*1024)return -1;
+  if(stage==MiniRtcSignalExchangeStage::IncomingMessage){
+    auto parsed=json::parse(message,message+size,nullptr,false);
+    if(parsed.is_discarded()||!parsed.is_object())return -1;
+    const auto type=parsed.value("type","");
+    if(type!="login_challenge"&&type!="login")return 0;
+  }
+  Environment scope; if(!scope.env)return -1;
+  JNIEnv* env=scope.env; auto* owner=context->owner;
+  const std::string text(message,size);
+  jstring input=env->NewStringUTF(text.c_str()); if(!input)return -1;
+  auto value=static_cast<jstring>(env->CallObjectMethod(owner->owner,owner->account_exchange_method,
+      static_cast<jint>(stage),input));
+  env->DeleteLocalRef(input);
+  if(env->ExceptionCheck()){env->ExceptionClear();if(value)env->DeleteLocalRef(value);return -1;}
+  if(!value)return 0;
+  std::string encoded=String(env,value);env->DeleteLocalRef(value);
+  if(encoded.empty()||encoded.size()>capacity)return -1;
+  std::memcpy(response,encoded.data(),encoded.size());return static_cast<int>(encoded.size());
+}
 MiniRtcParams Parameters(Session* s, bool controller) {
   MiniRtcParams p{};
   std::snprintf(p.signal_server_ip, sizeof(p.signal_server_ip), "%s", s->host.c_str());
@@ -312,6 +338,7 @@ MiniRtcParams Parameters(Session* s, bool controller) {
   p.video_frame_rate = 30;
   p.video_degradation_preference = MiniRtcVideoDegradationPreference::Balanced;
   p.on_signal_status = Signal; p.on_connection_status = Connection;
+  p.on_signal_exchange = AccountSignalExchange;
   p.on_signal_message = SignalMessage;
   p.on_net_status_report = Network; p.on_receive_data_buffer = Data;
   p.on_receive_video_frame = Video; p.on_receive_audio_buffer = Audio;
@@ -346,6 +373,18 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nTrustInfo)(
     const auto info = json{{"pairing", trust.PairingInfo(String(env, device_id), "CrossDesk Android")},
                            {"fingerprint", trust.Fingerprint()}}.dump();
     return env->NewStringUTF(info.c_str());
+  } catch (const std::exception&) { return nullptr; }
+}
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nSignTrustTranscript)(
+    JNIEnv* env, jclass, jstring key, jstring transcript) {
+  try {
+    auto seed = String(env, key);
+    struct Clean { std::string& value; ~Clean() { mobile_controller::DeviceTrustIdentity::ClearSecret(value); } } clean{seed};
+    mobile_controller::DeviceTrustIdentity trust(seed);
+    const auto value = String(env, transcript);
+    if (value.size() > 8192) return nullptr;
+    const auto signature = trust.Sign(value);
+    return env->NewStringUTF(signature.c_str());
   } catch (const std::exception&) { return nullptr; }
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nValidAppVersion)(
@@ -386,6 +425,7 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     s->event_method = env->GetMethodID(cls, "onNativeEvent", "(I[B)V");
     s->audio_method = env->GetMethodID(cls, "onNativeAudio", "([B)V");
     s->frame_method = env->GetMethodID(cls, "onNativeVideoFrame", "(JDII)V");
+    s->account_exchange_method = env->GetMethodID(cls,"exchangeAccountSignal","(ILjava/lang/String;)Ljava/lang/String;");
     env->DeleteLocalRef(cls);
     s->host = String(env, host); s->port = port;
     s->identity_login = String(env, identity); s->log_path = String(env, log_path);

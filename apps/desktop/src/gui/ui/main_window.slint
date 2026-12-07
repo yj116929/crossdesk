@@ -2,7 +2,6 @@ import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
 import { LanStrings } from "lan_strings.slint";
-import { SpecialSponsorStrip, SponsorDirectory } from "sponsor_strip.slint";
 import { AboutPanel, AboutPage, AboutComponent, AboutStrings, AboutNavigationRow, AboutNavigationGroup, AboutRowSeparator } from "about_panel.slint";
 import { FeedbackPanel, FeedbackStrings } from "feedback_panel.slint";
 import { UiRadius } from "ui_radius.slint";
@@ -40,6 +39,14 @@ export struct RecentConnection {
     platform: string,
 }
 
+export struct AccountWorkspaceDevice {
+    device-id: string,
+    installation-name: string,
+    platform: string,
+    client-version: string,
+    online: bool,
+}
+
 export struct ReleaseNoteBlock {
     content: styled-text,
     section-gap: bool,
@@ -50,7 +57,6 @@ export enum HostPresence { unused, checking, offline, online }
 export enum AutostartStatus { checking, enabled, disabled, unsupported, failed }
 enum CopyFeedback { idle, success, failed }
 enum CopyTarget { address, password }
-enum SponsorPlatform { afdian, kofi, github }
 
 component ModeSwitch inherits WorkbenchButton {
     in property <bool> checked;
@@ -91,6 +97,19 @@ component ModeSwitch inherits WorkbenchButton {
         accessible-role: none;
         animate color { duration: 180ms; }
     }
+}
+
+component WorkspaceNavButton inherits WorkbenchButton {
+    in property <bool> selected;
+    height: 42px;
+    quiet: !root.selected;
+    normal-background: root.selected ? #e8efff : transparent;
+    normal-outline-color: root.selected ? #d6e2ff : transparent;
+    hover-background: root.selected ? #e8efff : #eef2f7;
+    pressed-background: #e1e8f3;
+    text-color: root.selected ? WorkbenchStyle.accent : WorkbenchStyle.text;
+    icon-color: root.selected ? WorkbenchStyle.accent : #69788e;
+    text-size: 13px;
 }
 
 component CopyButton inherits WorkbenchButton {
@@ -136,8 +155,6 @@ export global UiStrings {
     in-out property <string> connect: "Connect";
     in-out property <string> settings: "Settings";
     in-out property <string> about: "About";
-    in-out property <string> sponsorship-title: "Sponsorship";
-    in-out property <string> sponsor-via-afdian: "AFDIAN";
     in-out property <string> ok: "OK";
     in-out property <string> bitrate-warning: "Invalid starting bitrates were reset to these defaults when loading config.ini.";
     in-out property <string> cancel: "Cancel";
@@ -171,6 +188,17 @@ export global UiStrings {
     in-out property <string> default-desktop: "Desktop";
     in-out property <string> server-host: "Server host";
     in-out property <string> server-port: "Signal port";
+    in-out property <string> account-service-url-label: "Account service HTTPS URL";
+    in-out property <string> account-title: "Account";
+    in-out property <string> account-summary: "Not signed in";
+    in-out property <string> account-action-label: "Manage";
+    in-out property <string> my-devices-label: "My devices";
+    in-out property <string> remote-help-label: "Remote help";
+    in-out property <string> account-management-label: "Account management";
+    in-out property <string> no-bound-devices-label: "No bound devices";
+    in-out property <string> sign-in-to-view-devices-label: "Sign in to view your devices.";
+    in-out property <string> linked-devices-hint: "Your linked devices will appear here.";
+    in-out property <string> sign-in-label: "Sign in";
     in-out property <string> version: "Version";
     in-out property <string> copyright: "© 2026 by JUNKUN DI. All rights reserved.";
     in-out property <string> license: "Licensed under GNU GPL v3.";
@@ -219,13 +247,13 @@ export global UiStrings {
     in-out property <string> wayland-recommendation-title;
     in-out property <string> wayland-recommendation-message;
     in-out property <string> wayland-notice-acknowledge: "Got it";
-    in-out property <string> service-setup-title: "Install CrossDesk Service";
+    in-out property <string> service-setup-title: "Install PerchDesk Service";
     in-out property <string> service-setup-message: "Administrator permission is required to control this device while it is locked.";
     in-out property <string> service-settings-label: "Lock-screen control service";
     in-out property <string> install-service: "Install";
     in-out property <string> service-installed: "Installed";
     in-out property <string> repair-service: "Repair";
-    in-out property <string> service-repair-title: "Repair CrossDesk Service";
+    in-out property <string> service-repair-title: "Repair PerchDesk Service";
     in-out property <string> service-repair-message;
     in-out property <string> do-not-remind: "Do not remind again";
     in-out property <string> notification: "Notification";
@@ -237,48 +265,6 @@ export global UiStrings {
     in-out property <string> release-date-label: "Release Date: ";
 }
 
-// Keep sponsor labels, order, and sizing consistent across dialogs.
-component SponsorshipSection inherits VerticalLayout {
-    in property <bool> show-title: true;
-    callback open-afdian;
-    callback open-kofi;
-    callback open-github;
-    vertical-stretch: 0;
-    spacing: 10px;
-    if root.show-title: Text {
-        text: UiStrings.sponsorship-title;
-        color: WorkbenchStyle.text; font-size: 12px; font-weight: 600;
-        wrap: word-wrap;
-    }
-    HorizontalLayout {
-        spacing: 8px;
-        for platform in (GalleryStrings.language == 0
-            ? [SponsorPlatform.afdian, SponsorPlatform.kofi, SponsorPlatform.github]
-            : [SponsorPlatform.kofi, SponsorPlatform.github, SponsorPlatform.afdian]): Rectangle {
-            // Size to the label, icon, and padding, then share extra row space.
-            min-width: sponsor-label-metrics.preferred-width + 56px;
-            preferred-width: self.min-width;
-            horizontal-stretch: 1;
-            height: 32px;
-            SettingsButton {
-                width: parent.width; height: parent.height;
-                icon: platform == SponsorPlatform.afdian ? @image-url("icons/sponsors/afdian.png")
-                    : platform == SponsorPlatform.kofi ? @image-url("icons/sponsors/kofi.png")
-                    : @image-url("icons/sponsors/github.svg");
-                text: platform == SponsorPlatform.afdian ? UiStrings.sponsor-via-afdian
-                    : platform == SponsorPlatform.kofi ? "Ko-fi" : "GitHub Sponsors";
-                sponsor-label-metrics := Text {
-                    visible: false; text: parent.text; font-size: 12px;
-                }
-                clicked => {
-                    if platform == SponsorPlatform.afdian { root.open-afdian(); }
-                    else if platform == SponsorPlatform.kofi { root.open-kofi(); }
-                    else { root.open-github(); }
-                }
-            }
-        }
-    }
-}
 
 // Prompt copy in modal dialogs sits slightly low in the legacy ImGui layout.
 // Offset only the rendered text so input fields and action buttons keep their
@@ -451,17 +437,22 @@ component PasswordInput inherits FlatSurface {
 
 export component MainWindow inherits Window {
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
+    out property <string> window-title: root.gallery-mode ? "PerchDesk " + GalleryStrings.texts[54] : "PerchDesk";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
-    preferred-width: root.minimum-window-width;
-    preferred-height: root.minimum-window-height;
+    preferred-width: root.gallery-mode ? 960px : 1180px;
+    preferred-height: root.gallery-mode ? 720px : 780px;
     min-width: root.minimum-window-width;
-    max-width: root.gallery-mode ? 16384px : root.minimum-window-width;
+    max-width: 16384px;
     min-height: root.minimum-window-height;
-    max-height: root.gallery-mode ? 16384px : root.minimum-window-height;
+    max-height: 16384px;
     no-frame: root.custom-titlebar;
     background: root.wayland-titlebar ? transparent : white;
     default-font-size: ImGuiFontStyle.base;
+    in property <string> account-summary: "Not signed in";
+    in property <string> account-status: "";
+    in property <bool> account-signed-in: false;
+    in property <[AccountWorkspaceDevice]> account-workspace-devices;
+    in-out property <int> workspace-page: 0;
 
     // Fixed role for this window instance; opening DeskHub creates another window.
     in property <bool> gallery-mode: false;
@@ -532,6 +523,7 @@ export component MainWindow inherits Window {
     in property <int> gallery-recent-available: 0;
     in property <string> gallery-import-group;
     callback open-gallery();
+    callback open-account();
     callback toggle-gallery-fullscreen();
     callback gallery-action(string, string);
     callback gallery-swap(string, string) -> bool;
@@ -563,9 +555,9 @@ export component MainWindow inherits Window {
     in property <bool> window-active: true;
     private property <length> titlebar-height:
         root.custom-titlebar && !root.gallery-fullscreen ? (root.wayland-titlebar ? 32px : 31px) : 0px;
-    out property <length> minimum-window-width: 640px;
+    out property <length> minimum-window-width: root.gallery-mode ? 448px : 1000px;
     out property <length> minimum-window-height:
-        (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
+        (root.gallery-mode ? 448px : max(660px, 472px + config-notice.height)) + root.titlebar-height;
     private property <length> wayland-corner-radius: 12px;
     in property <[ControllerEntry]> controllers;
     in-out property <int> selected-controller: 0;
@@ -763,6 +755,8 @@ export component MainWindow inherits Window {
     in property <bool> password-change-pending: false;
     in property <HostPresence> host-presence: unused;
     in property <bool> signal-connected: false;
+    in property <bool> account-auth-required: false;
+    in property <string> account-auth-required-label: "Sign in and bind this device";
     in property <bool> identity-rejected;
     private property <bool> confirm-registration;
     changed identity-rejected => { if !root.identity-rejected { root.confirm-registration = false; } }
@@ -894,7 +888,7 @@ export component MainWindow inherits Window {
     in-out property <bool> lan-listen-all-draft: true;
     in property <string> settings-save-error;
     in-out property <bool> force-relay-enabled: false;
-    in-out property <bool> self-hosted-enabled: false;
+    in-out property <bool> self-hosted-enabled: true;
     in-out property <bool> autostart-enabled: false;
     in property <bool> autostart-available: true;
     in property <bool> service-autostart-platform: false;
@@ -946,6 +940,7 @@ export component MainWindow inherits Window {
     in property <bool> receive-folder-pending: false;
     in-out property <string> server-host: "";
     in-out property <string> server-port: "";
+    in-out property <string> account-service-url: "";
     in-out property <string> self-host-settings-error: "";
     in property <bool> settings-session-active: false;
 
@@ -971,9 +966,6 @@ export component MainWindow inherits Window {
     callback confirm-update;
     callback cancel-update;
     callback open-website;
-    callback open-afdian-sponsor;
-    callback open-github-sponsor;
-    callback open-kofi-sponsor;
     callback dismiss-release-welcome;
     callback check-for-updates;
     callback signal-reconnect-requested(bool);
@@ -1417,15 +1409,16 @@ export component MainWindow inherits Window {
     }
 
     content-layer := Rectangle {
-        x: 0px;
+        x: root.gallery-mode ? 0px : 220px;
         y: root.titlebar-height;
-        width: root.width;
+        width: root.width - self.x;
         height: root.height - self.y;
         clip: true;
 
     Rectangle {
         width: parent.width;
         height: parent.height;
+        visible: root.gallery-mode || root.workspace-page == 1;
         background: root.gallery-mode ? white : WorkbenchStyle.canvas;
         border-width: 0px;
         border-radius: 0px;
@@ -2327,7 +2320,7 @@ export component MainWindow inherits Window {
             }
             Rectangle {
                 x: 20px; y: 11px; width: 6px; height: 6px; border-radius: 3px;
-                background: root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? #d6932b : #d65252;
+                background: root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.account-auth-required || root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? #d6932b : #d65252;
             }
             HorizontalLayout {
                 y: (parent.height - self.height) / 2;
@@ -2345,6 +2338,7 @@ export component MainWindow inherits Window {
                           : root.host-presence == HostPresence.checking ? UiStrings.host-checking
                           : root.host-presence == HostPresence.online ? UiStrings.host-online
                           : root.host-presence == HostPresence.offline ? UiStrings.host-offline
+                          : root.account-auth-required ? root.account-auth-required-label
                           : root.signal-connected ? UiStrings.signal-connected
                           : root.signal-reconnecting ? UiStrings.signal-reconnecting
                           : UiStrings.signal-disconnected;
@@ -2373,7 +2367,7 @@ export component MainWindow inherits Window {
                 if !root.lan-mode && !status-bar.online: WorkbenchButton {
                     width: max(64px, reconnect-label-metrics.preferred-width + 22px);
                     height: 22px;
-                    text: UiStrings.signal-reconnect;
+                    text: root.account-auth-required ? UiStrings.account-title : UiStrings.signal-reconnect;
                     text-size: 11px;
                     text-color: WorkbenchStyle.accent;
                     clicked => {
@@ -2383,7 +2377,7 @@ export component MainWindow inherits Window {
                     }
                     reconnect-label-metrics := Text {
                         visible: false;
-                        text: UiStrings.signal-reconnect;
+                        text: root.account-auth-required ? UiStrings.account-title : UiStrings.signal-reconnect;
                         font-size: 11px;
                         font-weight: 500;
                     }
@@ -3453,7 +3447,7 @@ export component MainWindow inherits Window {
                             SettingsToggleRow {
                                 label: UiStrings.self-hosted;
                                 label-reserve: self-host-edit.width + 84px;
-                                checked <=> root.self-hosted-enabled; enabled: !root.settings-session-active; divider: false;
+                                checked <=> root.self-hosted-enabled; enabled: false; divider: false;
                                 self-host-edit := SettingsButton {
                                     x: parent.width - self.width - 60px; y: 4px;
                                     width: self-host-edit-metrics.preferred-width + 24px; height: 28px;
@@ -3464,6 +3458,18 @@ export component MainWindow inherits Window {
                                         visible: false; accessible-role: none;
                                         text: parent.text; font-size: 12px;
                                     }
+                                }
+                            }
+                        }
+                        SettingsGroup {
+                            title: UiStrings.account-title; rows: 1;
+                            SettingsRow {
+                                label: root.account-summary; divider: false;
+                                SettingsButton {
+                                    x: parent.width - self.width - 12px; y: 4px;
+                                    width: max(104px, self.label-width); height: 28px;
+                                    text: UiStrings.account-action-label;
+                                    clicked => { root.open-account(); }
                                 }
                             }
                         }
@@ -3659,7 +3665,7 @@ export component MainWindow inherits Window {
         DialogSurface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 360px; height: root.self-host-settings-error == "" ? 266px : 322px;
+            width: 380px; height: root.self-host-settings-error == "" ? 334px : 374px;
             border-radius: UiRadius.surface; outline-color: UiSurface.edge; background: #f8fafc;
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
@@ -3680,8 +3686,16 @@ export component MainWindow inherits Window {
                 normal-outline-color: UiSurface.edge;
                 text <=> root.server-port; input-type: InputType.number;
             }
+            Text { x: 18px; y: 184px; width: parent.width - 36px; height: 20px; text: UiStrings.account-service-url-label; color: #34445a; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            RoundedLineEdit {
+                x: 18px; y: 208px; width: parent.width - 36px; height: 30px;
+                surrounding-background: #f8fafc;
+                normal-outline-color: UiSurface.edge;
+                text <=> root.account-service-url;
+                placeholder-text: "https://accounts.example.com";
+            }
             if root.self-host-settings-error != "": Text {
-                x: 18px; y: 186px; width: parent.width - 36px; height: 48px;
+                x: 18px; y: 246px; width: parent.width - 36px; height: 48px;
                 text: root.self-host-settings-error; color: #c53e3e; font-size: 11px; wrap: word-wrap;
             }
             SurfaceSeparator { x: 18px; y: parent.height - 66px; width: parent.width - 36px; height: 1px; outline-color: UiSurface.separator; }
@@ -3700,7 +3714,7 @@ export component MainWindow inherits Window {
             width: min(480px, parent.width - 40px);
             height: min(416px, parent.height - 32px);
             title: UiStrings.release-notes;
-            header-status: "CrossDesk " + root.current-version;
+            header-status: "PerchDesk " + root.current-version;
             close-label: MessageStrings.close;
             close => { root.dismiss-release-welcome(); }
             VerticalLayout {
@@ -3739,15 +3753,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
-                if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
-                    active: root.window-active;
-                    open-link(url) => { root.open-about-link(url); }
-                }
-                SponsorshipSection {
-                    open-afdian => { root.open-afdian-sponsor(); }
-                    open-kofi => { root.open-kofi-sponsor(); }
-                    open-github => { root.open-github-sponsor(); }
                 }
                 HorizontalLayout {
                     alignment: end;
@@ -3827,7 +3832,7 @@ export component MainWindow inherits Window {
                                 image-fit: contain;
                             }
                             Text {
-                                text: "CrossDesk"; font-size: 16px; font-weight: 600;
+                                text: "PerchDesk"; font-size: 16px; font-weight: 600;
                                 color: WorkbenchStyle.text; vertical-alignment: center;
                             }
                             Text {
@@ -3874,15 +3879,6 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                    }
-                    if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
-                        active: root.window-active;
-                        open-link(url) => { root.open-about-link(url); }
-                    }
-                    SponsorshipSection {
-                        open-afdian => { root.open-afdian-sponsor(); }
-                        open-kofi => { root.open-kofi-sponsor(); }
-                        open-github => { root.open-github-sponsor(); }
                     }
                     VerticalLayout {
                         spacing: 5px;
@@ -3991,7 +3987,7 @@ export component MainWindow inherits Window {
                             accessible-label: update-website-label.text;
                             accessible-action-default => { root.open-website(); }
                             update-website-label := Text {
-                                text: UiStrings.access-website + "https://crossdesk.cn";
+                                text: "GitHub Releases";
                                 color: website-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
                                 font-size: 13px;
                                 vertical-alignment: center;
@@ -4050,12 +4046,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
-
-                SponsorshipSection {
-                    open-afdian => { root.open-afdian-sponsor(); }
-                    open-kofi => { root.open-kofi-sponsor(); }
-                    open-github => { root.open-github-sponsor(); }
                 }
 
                 VerticalLayout {
@@ -4325,6 +4315,260 @@ export component MainWindow inherits Window {
             primary-action => { root.acknowledge-portable-service-suppressed(); }
         }
     }
+    }
+
+    if !root.gallery-mode && root.workspace-page == 0: Rectangle {
+        x: 220px; y: root.titlebar-height;
+        width: root.width - self.x;
+        height: root.height - self.y;
+        background: WorkbenchStyle.canvas;
+        z: 50;
+
+        Text {
+            x: 28px; y: 24px; width: parent.width - 260px; height: 34px;
+            text: UiStrings.my-devices-label;
+            color: WorkbenchStyle.text; font-size: 24px; font-weight: 650;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 28px; y: 61px; width: parent.width - 240px; height: 22px;
+            text: root.account-signed-in ? root.account-summary
+                : root.account-status != "" ? root.account-status
+                : root.account-auth-required-label;
+            color: WorkbenchStyle.muted; font-size: 13px;
+            vertical-alignment: center; overflow: elide;
+        }
+        WorkbenchButton {
+            x: parent.width - self.width - 28px; y: 26px;
+            width: max(138px, account-management-metrics.preferred-width + 48px);
+            height: 34px; icon: FontAwesomeIcons.user;
+            text: UiStrings.account-management-label;
+            clicked => { root.open-account(); }
+            account-management-metrics := Text {
+                visible: false; accessible-role: none;
+                text: UiStrings.account-management-label; font-size: 13px;
+            }
+        }
+
+        if root.account-workspace-devices.length == 0: FlatSurface {
+            x: 28px; y: 112px; width: parent.width - 56px;
+            height: min(248px, parent.height - 140px);
+            background: white; outline-color: UiSurface.edge;
+            border-radius: UiRadius.surface;
+            Rectangle {
+                x: 24px; y: 22px; width: 48px; height: 48px;
+                background: #e8efff; border-radius: 16px;
+                Text {
+                    text: FontAwesomeIcons.display;
+                    font-family: "Font Awesome 6 Free"; font-weight: 900;
+                    font-size: 20px; color: WorkbenchStyle.accent;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 24px; y: 84px; width: parent.width - 48px; height: 26px;
+                text: root.account-auth-required
+                    ? UiStrings.sign-in-to-view-devices-label
+                    : UiStrings.no-bound-devices-label;
+                color: WorkbenchStyle.text; font-size: 17px; font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 24px; y: 116px; width: parent.width - 48px; height: 22px;
+                text: root.account-signed-in ? UiStrings.linked-devices-hint
+                    : root.account-auth-required-label;
+                color: WorkbenchStyle.muted; font-size: 13px;
+                vertical-alignment: center; overflow: elide;
+            }
+            WorkbenchButton {
+                x: 24px; y: 162px; width: 156px; height: 36px;
+                primary: true;
+                text: root.account-auth-required ? UiStrings.sign-in-label
+                    : UiStrings.account-management-label;
+                clicked => { root.open-account(); }
+            }
+            WorkbenchButton {
+                x: 192px; y: 162px; width: 156px; height: 36px;
+                text: UiStrings.remote-help-label;
+                clicked => { root.workspace-page = 1; }
+            }
+        }
+
+        if root.account-workspace-devices.length > 0: ScrollView {
+            x: 28px; y: 112px; width: parent.width - 56px;
+            height: parent.height - 140px;
+            viewport-width: self.visible-width;
+            viewport-height: workspace-device-list.preferred-height;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: as-needed;
+            workspace-device-list := VerticalLayout {
+                width: parent.width - 12px;
+                height: self.preferred-height;
+                spacing: 10px;
+                for device in root.account-workspace-devices: FlatSurface {
+                    width: parent.width; height: 88px;
+                    background: white; outline-color: UiSurface.edge;
+                    border-radius: UiRadius.surface;
+                    Rectangle {
+                        x: 14px; y: 18px; width: 48px; height: 48px;
+                        background: #eef3fb; border-radius: 15px;
+                        Text {
+                            text: FontAwesomeIcons.display;
+                            font-family: "Font Awesome 6 Free"; font-weight: 900;
+                            font-size: 18px; color: #506582;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        x: 76px; y: 16px;
+                        width: parent.width - 282px; height: 22px;
+                        text: device.installation-name != ""
+                            ? device.installation-name : device.device-id;
+                        color: WorkbenchStyle.text; font-size: 14px; font-weight: 600;
+                        vertical-alignment: center; overflow: elide;
+                    }
+                    Text {
+                        x: 76px; y: 42px;
+                        width: parent.width - 282px; height: 20px;
+                        text: device.device-id
+                            + (device.platform != "" ? " · " + device.platform : "")
+                            + (device.client-version != "" ? " · " + device.client-version : "");
+                        color: WorkbenchStyle.muted; font-size: 12px;
+                        vertical-alignment: center; overflow: elide;
+                    }
+                    Rectangle {
+                        x: parent.width - 196px; y: 34px; width: 8px; height: 8px;
+                        border-radius: 4px;
+                        background: device.online ? WorkbenchStyle.success : #9aa7b8;
+                    }
+                    Text {
+                        x: parent.width - 182px; y: 27px; width: 78px; height: 22px;
+                        text: device.online ? UiStrings.online : UiStrings.offline;
+                        color: device.online ? WorkbenchStyle.success : WorkbenchStyle.muted;
+                        font-size: 12px; vertical-alignment: center;
+                    }
+                    WorkbenchButton {
+                        x: parent.width - 92px; y: 26px; width: 78px; height: 36px;
+                        primary: true; text: UiStrings.connect;
+                        clicked => {
+                            root.workspace-page = 1;
+                            root.connect-requested(device.device-id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !root.gallery-mode: Rectangle {
+        x: 0px; y: root.titlebar-height;
+        width: 220px; height: root.height - self.y;
+        background: #f8fafc; z: 80;
+        SurfaceSeparator {
+            x: parent.width - self.width; y: 0px;
+            width: 1px; height: parent.height;
+            vertical: true; outline-color: UiSurface.separator;
+        }
+
+        Rectangle {
+            x: 18px; y: 18px; width: 184px; height: 42px;
+            Rectangle {
+                x: 0px; y: 2px; width: 36px; height: 36px;
+                background: WorkbenchStyle.accent; border-radius: 12px;
+                Image {
+                    width: parent.width; height: parent.height;
+                    source: @image-url("../../../resources/linux/crossdesk_256x256.png");
+                    image-fit: contain;
+                }
+            }
+            Text {
+                x: 46px; y: 0px; width: parent.width - 46px; height: parent.height;
+                text: "PerchDesk"; color: WorkbenchStyle.text;
+                font-size: 17px; font-weight: 700; vertical-alignment: center;
+            }
+        }
+
+        WorkspaceNavButton {
+            x: 12px; y: 78px; width: parent.width - 24px;
+            selected: root.workspace-page == 0;
+            icon: FontAwesomeIcons.display;
+            text: UiStrings.my-devices-label;
+            clicked => { root.workspace-page = 0; root.menu-open = false; }
+        }
+        WorkspaceNavButton {
+            x: 12px; y: 128px; width: parent.width - 24px;
+            selected: root.workspace-page == 1;
+            icon: FontAwesomeIcons.arrow-right-long;
+            text: UiStrings.remote-help-label;
+            clicked => { root.workspace-page = 1; root.menu-open = false; }
+        }
+        WorkspaceNavButton {
+            x: 12px; y: 178px; width: parent.width - 24px;
+            selected: false;
+            icon: FontAwesomeIcons.user;
+            text: UiStrings.account-management-label;
+            clicked => { root.open-account(); }
+        }
+
+        Rectangle {
+            x: 12px; y: parent.height - 150px;
+            width: parent.width - 24px; height: 56px;
+            background: white; border-width: 1px; border-color: UiSurface.edge;
+            border-radius: UiRadius.surface;
+            Rectangle {
+                x: 10px; y: 11px; width: 34px; height: 34px;
+                background: #eef3fb; border-radius: 12px;
+                Text {
+                    text: FontAwesomeIcons.user;
+                    font-family: "Font Awesome 6 Free"; font-weight: 900;
+                    font-size: 14px; color: #506582;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 52px; y: 9px; width: parent.width - 124px; height: 38px;
+                text: root.account-summary; color: WorkbenchStyle.text;
+                font-size: 12px; font-weight: 600;
+                vertical-alignment: center; overflow: elide;
+            }
+            WorkbenchButton {
+                x: parent.width - 66px; y: 13px; width: 56px; height: 30px;
+                quiet: true; text: UiStrings.account-action-label; text-size: 11px;
+                clicked => { root.open-account(); }
+            }
+            TouchArea {
+                x: 0px; y: 0px; width: parent.width - 66px; height: parent.height;
+                mouse-cursor: pointer; clicked => { root.open-account(); }
+            }
+        }
+
+        WorkbenchButton {
+            x: 12px; y: parent.height - 84px;
+            width: parent.width - 24px; height: 38px;
+            icon: FontAwesomeIcons.gear; text: UiStrings.settings;
+            clicked => {
+                root.workspace-page = 1;
+                root.settings-open = true;
+            }
+        }
+        Rectangle {
+            x: 18px; y: parent.height - 34px; width: parent.width - 36px; height: 20px;
+            Rectangle {
+                x: 0px; y: 6px; width: 8px; height: 8px; border-radius: 4px;
+                background: root.signal-connected ? WorkbenchStyle.success
+                    : root.signal-reconnecting || root.signal-tls-error ? #d6932b : #d65252;
+            }
+            Text {
+                x: 16px; y: 0px; width: parent.width - 16px; height: parent.height;
+                text: root.signal-tls-error ? UiStrings.tls-error
+                    : root.signal-connected ? UiStrings.signal-connected
+                    : root.signal-reconnecting ? UiStrings.signal-reconnecting
+                    : root.account-auth-required ? root.account-auth-required-label
+                    : UiStrings.signal-disconnected;
+                color: WorkbenchStyle.muted; font-size: 10px;
+                vertical-alignment: center; overflow: elide;
+            }
+        }
     }
 
     if root.gallery-mode && root.gallery-network-open: GalleryNetworkDialog {

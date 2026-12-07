@@ -47,6 +47,7 @@ final class NativeSession implements AutoCloseable {
     private final Context context;
     private volatile Listener listener;
     private final SecretStore secrets;
+    private final AccountSession accountSession;
     private final RemoteResolutionStore resolutionStore;
     private final String host, scope;
     private final boolean direct;
@@ -85,8 +86,13 @@ final class NativeSession implements AutoCloseable {
     }};
     private final Runnable timeout;
 
-    NativeSession(Context context, String host, int port, String remote, String password, Listener listener) {
+    NativeSession(Context context,String host,int port,String remote,String password,Listener listener){
+        this(context,host,port,remote,password,listener,null);
+    }
+
+    NativeSession(Context context, String host, int port, String remote, String password, Listener listener, AccountSession accountSession) {
         this.context = context.getApplicationContext(); this.listener = listener;
+        this.accountSession = accountSession;
         this.host = host; this.port = port; this.remote = remote; this.password = password;
         timeout = () -> fail(remote.isEmpty() ? L10n.tr("服务器连接超时，请检查服务器地址和网络")
                 : L10n.tr("连接超时，请检查设备 ID、服务器及远端在线状态"));
@@ -95,6 +101,13 @@ final class NativeSession implements AutoCloseable {
         secrets = new SecretStore(this.context);
         resolutionStore = new RemoteResolutionStore(this.context);
         documents = new SessionDocuments(this.context);
+    }
+    String exchangeAccountSignal(int stage,String message) {
+        try { return accountSession.exchangeSignal(stage,message); }
+        catch (Exception error) {
+            if(accountSession!=null)accountSession.recordSignalFailure(error);
+            return "";
+        }
     }
     void start() {
         if (started || closed) return;
@@ -107,7 +120,9 @@ final class NativeSession implements AutoCloseable {
                 String certificates = controllerOnly ? "" : exportTrust().getAbsolutePath();
                 File logs = new File(context.getNoBackupFilesDir(), "logs");
                 if (!logs.isDirectory() && !logs.mkdirs()) throw new IllegalStateException("Log directory unavailable");
-                handle = nCreate(this, host, port, identity, logs.getAbsolutePath(), certificates, trustKey(context), controllerOnly);
+                String signingKey = !direct && accountSession != null && accountSession.signedIn()
+                        ? accountSession.signingKey() : trustKey(context);
+                handle = nCreate(this, host, port, identity, logs.getAbsolutePath(), certificates, signingKey, controllerOnly);
                 if (handle == 0) { fail(L10n.tr("原生连接初始化失败")); return; }
                 nFileDirectory(handle,new File(documents.directory,"received").getAbsolutePath());
                 if (direct) join("");
@@ -134,6 +149,26 @@ final class NativeSession implements AutoCloseable {
         }
         if (!preferences.edit().putBoolean("deviceTrustInitialized", true).commit())
             throw new IllegalStateException("Device signing identity marker unavailable");
+        return seed;
+    }
+    static JSONObject accountTrustInfo(Context context,String accountId) throws Exception {
+        Context app=context.getApplicationContext();
+        return new JSONObject(nTrustInfo(accountTrustKey(app,accountId), ""));
+    }
+    static String signAccountTranscript(Context context,String accountId,String transcript) throws Exception {
+        return nSignTrustTranscript(accountTrustKey(context.getApplicationContext(),accountId), transcript);
+    }
+    static String accountTrustKey(Context context,String accountId) throws Exception {
+        if(accountId==null||!accountId.matches("[A-Za-z0-9_-]{24}"))throw new IllegalArgumentException("Invalid account identity");
+        SecretStore store=new SecretStore(context);String key="account-device-trust:v1:"+accountId;
+        String seed=store.get(key);var preferences=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
+        String marker="accountDeviceTrustInitialized:"+accountId;
+        if(seed.isEmpty()){
+            if(preferences.getBoolean(marker,false))throw new IllegalStateException("Account device signing identity missing");
+            seed=nGenerateTrustKey();if(seed==null)throw new IllegalStateException("Account device signing identity unavailable");
+            store.put(key,seed);
+        }
+        if(!preferences.edit().putBoolean(marker,true).commit())throw new IllegalStateException("Account signing identity marker unavailable");
         return seed;
     }
     static void pairingInfo(Context context, String deviceId, java.util.function.Consumer<JSONObject> completed) {
@@ -214,7 +249,10 @@ final class NativeSession implements AutoCloseable {
                     }
                     if (connected) return; // ICE and media have an independent lifetime.
                     if (status == 6) fail(L10n.tr("服务器 TLS 证书校验失败"));
-                    else if (status == 2) fail(L10n.tr("服务器登录失败，请检查服务器地址和网络"));
+                    else if (status == 2) {
+                        String reason=accountSession==null?"":accountSession.signalFailureMessage();
+                        fail(reason.isEmpty()?L10n.tr("服务器登录失败，请检查服务器地址和网络"):reason);
+                    }
                     else if (!remote.isEmpty() && (status == 0 || status == 4)) ui(() -> listener.status(L10n.tr("正在连接信令服务器…")));
                 } else if (type == 11 && !connected && remote.equals(event.optString("transmission_id"))) {
                     remoteUnresponsive = "REMOTE_UNRESPONSIVE".equals(event.optString("error_code"));
@@ -441,6 +479,7 @@ final class NativeSession implements AutoCloseable {
     private static native long nCreate(NativeSession owner, String host, int port, String identity, String logs, String roots, String trustKey, boolean controllerOnly);
     private static native String nGenerateTrustKey();
     private static native String nTrustInfo(String seed, String deviceId);
+    private static native String nSignTrustTranscript(String seed, String transcript);
     static native String directEndpoint(String input);
     static native boolean isDomainEndpoint(String input);
     private static native boolean nConnect(long handle, String identity, String remote, String password, String expectedKey, boolean saved);

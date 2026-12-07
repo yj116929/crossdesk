@@ -451,8 +451,6 @@ int SettingsManager::Load() {
 
   lock.unlock();
 
-  ActivateCachedPublicIdentity();
-
   legacy_history_ =
       std::make_shared<Thumbnail>(owner_.cache_path_ + "/thumbnails/",
                                   owner_.aes128_key_, owner_.aes128_iv_);

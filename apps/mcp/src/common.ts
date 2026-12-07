@@ -61,7 +61,8 @@ export const host = z
   .string()
   .min(1)
   .max(253)
-  .regex(/^[a-zA-Z0-9.:-]+$/);
+  .regex(/^[a-zA-Z0-9.:-]+$/)
+  .refine((value) => value.toLowerCase().replace(/\.+$/, "") !== "api.crossdesk.cn");
 export const point = z.strictObject({
   x: z.number().finite().min(0).max(8192),
   y: z.number().finite().min(0).max(8192),

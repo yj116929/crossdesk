@@ -35,6 +35,7 @@ function load(name){
     require:name=>{
       if(name==='libcrossdesk.so')return {default:{mobileCommand:s=>commands.push(JSON.parse(s)),mobilePoll:()=>JSON.stringify(events.splice(0))}};
       if(name==='@kit.AbilityKit')return {bundleManager:{BundleFlag:{GET_BUNDLE_INFO_DEFAULT:0},getBundleInfoForSelfSync:()=>({versionName:'1.6.1'})}};
+      if(name==='@kit.NetworkKit')return {http:{}};
       if(name==='@kit.ArkUI')return {display:{getDefaultDisplaySync:()=>({width:1080,height:2400})},promptAction:{showToast(){}}};
       if(name==='@kit.ArkTS')return {util:{TextDecoder:{create:()=>({decodeWithStream:()=> 'Privacy policy'})},TextEncoder:class{encodeInto(s){return Buffer.from(s);}}}};
       if(name==='@kit.BasicServicesKit')return {systemDateTime:{TimeType:{STARTUP:0},getUptime:()=>time},pasteboard:{}};
@@ -48,13 +49,20 @@ const context={cacheDir:'/private/cache',filesDir:'/private',resourceManager:{ge
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 function feed(c,event){events.push({session:c.session,...event});c.poll();}
 (async()=>{
-  const c=new MobileController(context);await flush();assert.equal(commands.length,0);assert.equal(platforms[0].versionCalls,undefined);
+  preferences.set('server','private.example');preferences.set('port','9443');
+  const c=new MobileController(context);
+  c.account.user={id:'account-test',email:'member@example.test',admin:false};
+  c.account.installationId='installation-test';c.account.refreshToken='refresh-test';
+  c.account.accountSignalAssertion=async()=> 'test-assertion';
+  c.account.signingKey=async()=> 'test-signing-key';
+  await flush();assert.equal(commands.length,0);assert.equal(platforms[0].versionCalls,undefined);
+  c.saveSettings('api.crossdesk.cn.', '9099');assert.equal(c.state.server,'private.example');assert.equal(c.state.port,'9443');
   assert.equal(c.state.modal,'consent');await c.consent();await flush();
   assert(commands.some(c=>c.op==='start'));const start=commands.find(c=>c.op==='start');assert.equal(start.identity,'');
   feed(c,{type:'identity',identity:'123456789@secret'});await flush();
-  assert.equal(secrets.get('identity:api.crossdesk.cn:9099'),'123456789@secret');
+  assert.equal(secrets.get('identity:private.example:9443'),'123456789@secret');
   feed(c,{type:'identity',identity:'123456789'});await flush();
-  assert.equal(secrets.get('identity:api.crossdesk.cn:9099'),'123456789@secret'); // Public reconnect report cannot erase the password.
+  assert.equal(secrets.get('identity:private.example:9443'),'123456789@secret'); // A public reconnect report cannot erase the password.
   feed(c,{type:'signal',status:1,controller:false,generation:1,id:'123456789'});
   assert.equal(c.state.signal,1);assert(commands.some(c=>c.op==='signal'&&c.message.type==='announcements_list'));
   await c.requestConnection('987654321');assert.equal(c.state.modal,'password');c.state.remember=true;c.begin('correct');
@@ -70,13 +78,19 @@ function feed(c,event){events.push({session:c.session,...event});c.poll();}
   feed(c,{type:'data',connection:connect.connection,message:{type:12,video_settings:{quality:settings.quality,frame_rate:60,preference:settings.preference,request_id:settings.request,accepted:false}}});
   assert.equal(c.state.videoRate,30);assert(c.video.failed);
   c.background();await flush();assert(c.state.ready);assert(!commands.slice(-2).some(c=>c.op==='disconnect'));assert(commands.some(c=>c.op==='release'));
-  c.resume();await flush();c.end('');await c.requestConnection('987654321');
+  c.resume();await flush();c.end('');
+  c.account.devices=[{installationId:'installation-test',hosts:[{id:'123456789',online:true}]}];
+  await c.requestConnection('123456789');
+  assert.equal(c.state.modal,'connecting');
+  const accountJoin=commands.filter(c=>c.op==='connect').at(-1);
+  assert.equal(accountJoin.remote,'123456789');assert.equal(accountJoin.password,'');
+  c.end('');await c.requestConnection('987654321');
   assert.equal(c.state.modal,'connecting'); // Encrypted remembered password, no prompt.
   const second=commands.filter(c=>c.op==='connect').at(-1);
   feed(c,{type:'connection',connection:connect.connection,status:1});assert(!c.state.ready); // Superseded session.
   feed(c,{type:'connection',connection:second.connection,status:6});assert.equal(c.state.modal,'password');assert.match(c.state.notice,/密码错误/);
-  const previousSession=c.session;c.saveSettings('private.example','9443');await flush();
-  assert.equal(c.scope(),'private.example:9443');assert.equal(c.state.recent.length,0);
+  const previousSession=c.session;c.saveSettings('next.private.example','9444');await flush();
+  assert.equal(c.scope(),'next.private.example:9444');assert.equal(c.state.recent.length,0);
   feed(c,{session:previousSession,type:'identity',identity:'000000000@stale'});assert.notEqual(c.state.identity,'000000000');
   c.setPreviews(true);assert(c.state.previews);c.revoke();await flush();assert(!c.state.consent);assert(c.store.cleared);
   const calls=platforms[0].versionCalls;c.resume();await c.checkLocal(true);assert.equal(platforms[0].versionCalls,calls);

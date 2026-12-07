@@ -6,7 +6,7 @@
 
 ## 版本与依赖
 
-CLI、MCP 包 `@chunkdash/crossdesk-mcp` 和内置 DSH 插件共用版本，当前均为 0.2.0，MCP 原生依赖也固定为 0.2.0。使用[版本脚本](../../docs/VERSIONING.md)修改任一工具版本会同步整个分组。源码版本和本地打包不代表版本已经发布到 npm；内含原生程序的平台安装包可独立分发。
+CLI、MCP 包 `@chunkdash/crossdesk-mcp` 和内置 DSH 插件共用版本，当前均为 0.2.1，MCP 原生依赖也固定为 0.2.1。使用[版本脚本](../../docs/VERSIONING.md)修改任一工具版本会同步整个分组。源码版本和本地打包不代表版本已经发布到 npm；内含原生程序的平台安装包可独立分发。
 
 当前提供 31 个模型工具和 11 个 MCP Apps 面板专用接口。本机 MCP 接入使用 stdio，不提供 MCP Streamable HTTP 或通用远程 shell 工具。控制端原生 CLI、被控端和信令服务器需要支持对应自动化协议。
 
@@ -15,7 +15,7 @@ CLI、MCP 包 `@chunkdash/crossdesk-mcp` 和内置 DSH 插件共用版本，当�
 先克隆包含子模块的源码，在仓库根目录构建原生程序（已有工作区可保留原有桌面构建选项）：
 
 ```sh
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 ```
 
@@ -93,7 +93,7 @@ DSH 源码位于 `integrations/deepseek-harness/src/`：`plugin.js` 管理原生
 
 ## 通用包与原生依赖
 
-平台包下载与安装见 [安装指南](README.md#install-package)。如果使用不内含原生程序的通用包，例如 `chunkdash-crossdesk-mcp-0.2.0.tgz`，在固定目录安装。可在 [Build MCP 工作流](https://github.com/kunkundi/crossdesk/actions/workflows/build-mcp.yml) 的成功运行中查找 `mcp-package` 产物；Actions 下载件是外层 ZIP，先解压，再将其中的 `.tgz` 交给 npm；不要把 ZIP 直接交给 npm。没有可用安装包时，使用 [源码构建](#从源码运行)。
+平台包下载与安装见 [安装指南](README.md#install-package)。如果使用不内含原生程序的通用包，例如 `chunkdash-crossdesk-mcp-0.2.1.tgz`，在固定目录安装。可在 [Build MCP 工作流](https://github.com/yj116929/crossdesk/actions/workflows/build-mcp.yml) 的成功运行中查找 `mcp-package` 产物；Actions 下载件是外层 ZIP，先解压，再将其中的 `.tgz` 交给 npm；不要把 ZIP 直接交给 npm。没有可用安装包时，使用 [源码构建](#从源码运行)。
 
 macOS / Linux：
 
@@ -101,7 +101,7 @@ macOS / Linux：
 mkdir -p "$HOME/crossdesk-mcp"
 cd "$HOME/crossdesk-mcp"
 npm init -y
-npm install /absolute/path/chunkdash-crossdesk-mcp-0.2.0.tgz
+npm install /absolute/path/chunkdash-crossdesk-mcp-0.2.1.tgz
 node node_modules/@chunkdash/crossdesk-mcp/dist/main.js --help
 ```
 
@@ -111,14 +111,14 @@ Windows PowerShell：
 New-Item -ItemType Directory -Force "$env:USERPROFILE/crossdesk-mcp"
 Set-Location "$env:USERPROFILE/crossdesk-mcp"
 npm init -y
-npm install "C:/Downloads/chunkdash-crossdesk-mcp-0.2.0.tgz"
+npm install "C:/Downloads/chunkdash-crossdesk-mcp-0.2.1.tgz"
 node node_modules/@chunkdash/crossdesk-mcp/dist/main.js --help
 ```
 
-安装包已经包含页面和 DSH 插件构建产物，无需再执行 `npm run build`。从 CLI 构建工作流取得的 `crossdesk-mcp-<平台>` 产物还内含对应平台的原生 CLI，安装这类包无需另装 CLI；以下补充步骤只针对不带原生程序的通用 `mcp-package`。安装通用包时保留 optional dependencies：包会尝试安装固定版本的平台原生依赖，支持 macOS arm64/x64、glibc Linux arm64/x64 和 Windows x64。MCP 和原生包使用相同版本，以下示例为 0.2.0；如果对应原生包尚未发布或下载失败，需要在**同一安装目录**安装维护者提供的对应平台包，例如 macOS arm64：
+安装包已经包含页面和 DSH 插件构建产物，无需再执行 `npm run build`。从 CLI 构建工作流取得的 `crossdesk-mcp-<平台>` 产物还内含对应平台的原生 CLI，安装这类包无需另装 CLI；以下补充步骤只针对不带原生程序的通用 `mcp-package`。安装通用包时保留 optional dependencies：包会尝试安装固定版本的平台原生依赖，支持 macOS arm64/x64、glibc Linux arm64/x64 和 Windows x64。MCP 和原生包使用相同版本，以下示例为 0.2.1；如果对应原生包尚未发布或下载失败，需要在**同一安装目录**安装维护者提供的对应平台包，例如 macOS arm64：
 
 ```sh
-npm install /absolute/path/chunkdash-crossdesk-cli-darwin-arm64-0.2.0.tgz
+npm install /absolute/path/chunkdash-crossdesk-cli-darwin-arm64-0.2.1.tgz
 ```
 
 也可在下文宿主配置中添加 `--native-binary`，指向已经构建好的兼容 `crossdesk-cli` 可执行文件（Windows 为 `.exe`）。全局安装 CLI 不会被 MCP 自动发现：未指定路径时先使用包内对应平台的原生程序，否则解析固定版本的平台依赖，不搜索 PATH。`--help` 仅验证 Node 入口；普通 stdio 服务在连接时检查原生协议，DSH 合并插件则在启动时提前检查。
@@ -246,14 +246,14 @@ crossdesk-mcp setup
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "panel": "off",
-  "server": "api.crossdesk.cn",
+  "server": "signal.example.net",
   "port": 9099,
   "devices": [{
     "alias": "work-pc",
     "device_id": "123456789",
-    "server": "api.crossdesk.cn",
+    "server": "signal.example.net",
     "port": 9099,
     "authorization": "control",
     "credential": "environment",
@@ -497,14 +497,14 @@ npm run pack:npm -- --out-dir /absolute/path/artifacts
 
 ```sh
 native_package_dir=$(mktemp -d)
-tar -xzf /absolute/path/chunkdash-crossdesk-cli-darwin-arm64-0.2.0.tgz -C "$native_package_dir"
+tar -xzf /absolute/path/chunkdash-crossdesk-cli-darwin-arm64-0.2.1.tgz -C "$native_package_dir"
 npm run pack:npm -- --native-package-dir "$native_package_dir/package" --out-dir /absolute/path/platform-artifacts
 rm -rf "$native_package_dir"
 ```
 
 平台包保留原生包的程序、源码、许可和构建信息，设置对应 OS / CPU / libc 限制，不再下载原生平台依赖；其他 JavaScript 依赖仍由包管理器安装。CLI 构建工作流为每个平台生成 `crossdesk-mcp-<平台>` 产物，CLI、MCP、DSH 和原生依赖版本不一致时直接停止构建或打包。通用包和平台包名称、版本相同，应放在不同输出目录，不要将平台包当成通用版本发布到 npm。
 
-原生 `doctor` 必须同时声明自动化协议和 `automation_video_protocols: ["h264-annexb/1", "nv12/1"]`、`automation_video_decoders: ["auto", "software"]`，以及 `automation_video_transport: "loopback-websocket/1"`、`automation_terminal_protocol: "ansi/1"`。通用 npm 分发需要先发布对应 0.2.0 平台包，再发布 MCP；内含原生程序的平台包不受此顺序限制。构建通过不等于各宿主和设备上的联调完成。
+原生 `doctor` 必须同时声明自动化协议和 `automation_video_protocols: ["h264-annexb/1", "nv12/1"]`、`automation_video_decoders: ["auto", "software"]`，以及 `automation_video_transport: "loopback-websocket/1"`、`automation_terminal_protocol: "ansi/1"`。通用 npm 分发需要先发布对应 0.2.1 平台包，再发布 MCP；内含原生程序的平台包不受此顺序限制。构建通过不等于各宿主和设备上的联调完成。
 
 从发布 tarball 重建 TypeScript/面板时，将包中的 `build-package.json` 复制为 `package.json`，运行 `npm ci && npm run build`。原生源码和依赖来源随平台包提供，详见 [源码来源](../cli/docs/source-provenance.md)。
 
@@ -528,7 +528,7 @@ MCP 标签不触发独立的桌面、CLI 或重复 MCP 构建。手动运行入�
 
 | 字段 | 值 |
 | --- | --- |
-| Organization or user | `kunkundi` |
+| Organization or user | `yj116929` |
 | Repository | `crossdesk` |
 | Workflow filename | `release-mcp.yml` |
 | Environment name | `npm` |

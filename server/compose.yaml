@@ -1,0 +1,49 @@
+services:
+  crossdesk-account:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    environment:
+      CROSSDESK_ACCOUNT_BIND: 127.0.0.1
+      CROSSDESK_ACCOUNT_PORT: 8787
+      CROSSDESK_ACCOUNT_DB: /data/accounts.sqlite
+      CROSSDESK_ADMIN_EMAIL: "${CROSSDESK_ADMIN_EMAIL:?Set CROSSDESK_ADMIN_EMAIL in .env}"
+      CROSSDESK_INTERNAL_TOKEN_FILE: /run/secrets/crossdesk-internal-token
+      CROSSDESK_SIGNAL_INTERNAL_URL: "${CROSSDESK_SIGNAL_INTERNAL_URL:?Set CROSSDESK_SIGNAL_INTERNAL_URL in .env}"
+      CROSSDESK_SIGNAL_CA_FILE: /run/secrets/crossdesk-server-ca.crt
+      CROSSDESK_CHALLENGE_PEPPER_FILE: /run/secrets/crossdesk-challenge-pepper
+      CROSSDESK_REFRESH_PEPPER_FILE: /run/secrets/crossdesk-refresh-pepper
+      CROSSDESK_WEB_ORIGINS: "${CROSSDESK_WEB_ORIGINS:-}"
+      CROSSDESK_TRUST_PROXY: "${CROSSDESK_TRUST_PROXY:-}"
+    volumes:
+      - crossdesk-account-data-v1:/data
+    secrets:
+      - crossdesk-server-ca.crt
+      - crossdesk-internal-token
+      - crossdesk-challenge-pepper
+      - crossdesk-refresh-pepper
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+secrets:
+  crossdesk-server-ca.crt:
+    file: "${CROSSDESK_SIGNAL_CA_SECRET_FILE:?Set CROSSDESK_SIGNAL_CA_SECRET_FILE in .env}"
+  crossdesk-internal-token:
+    file: "${CROSSDESK_INTERNAL_TOKEN_SECRET_FILE:?Set CROSSDESK_INTERNAL_TOKEN_SECRET_FILE in .env}"
+  crossdesk-challenge-pepper:
+    file: "${CROSSDESK_CHALLENGE_PEPPER_SECRET_FILE:?Set CROSSDESK_CHALLENGE_PEPPER_SECRET_FILE in .env}"
+  crossdesk-refresh-pepper:
+    file: "${CROSSDESK_REFRESH_PEPPER_SECRET_FILE:?Set CROSSDESK_REFRESH_PEPPER_SECRET_FILE in .env}"
+
+volumes:
+  crossdesk-account-data-v1:
+    name: crossdesk-account-data-v1

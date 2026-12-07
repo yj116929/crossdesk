@@ -6,6 +6,7 @@ local minirtc_dir = path.join(source_dir, "deps/submodules/minirtc")
 add_requires("spdlog 1.14.1", {system = false})
 add_requires("asio 1.32.0", "websocketpp 0.8.2", {system = false})
 add_requires("libpng v1.6.59", {system = false, configs = {shared = false}})
+add_requires("openssl3 3.3.2", {system = false, configs = {shared = false}})
 if is_plat("windows") then
     add_requires("zlib 1.3.1", {system = false, configs = {shared = false}})
 end
@@ -13,7 +14,7 @@ end
 target("crossdesk_controller")
     set_kind("static")
     add_deps("minirtc", "crossdesk_wire", "crossdesk_file_browser")
-    add_packages("spdlog", "libpng", "libyuv")
+    add_packages("spdlog", "libpng", "libyuv", "openssl3", {public = true})
     add_includedirs(path.join(controller_dir, "include"),
         path.join(minirtc_dir, "src/api"), {public = true})
     add_files(path.join(controller_dir, "src/*.cpp"))
@@ -38,7 +39,7 @@ target_end()
 
 target("crossdesk-cli")
     set_kind("binary")
-    set_version("0.2.0")
+    set_version("0.2.1")
     add_deps("crossdesk_terminal")
     add_files("main.cpp")
     add_files("agent.cpp", "automation_protocol.cpp", "video_server.cpp")

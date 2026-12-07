@@ -24,14 +24,15 @@ class ConnectionAuthState {
     int retry_after = 0;
   };
 
-  bool Begin(std::string_view password, Clock::time_point now = Clock::now()) {
+  bool Begin(std::string_view password, Clock::time_point now = Clock::now(),
+             bool account_authorized_target = false) {
     std::lock_guard lock(mutex_);
     if (retry_at_ > now) return false;
     state_ = {};
     retry_at_ = {};
-    state_.password_required = password.empty();
+    state_.password_required = password.empty() && !account_authorized_target;
     state_.validating = !password.empty();
-    return state_.validating;
+    return state_.validating || account_authorized_target;
   }
 
   void Rejected(const nlohmann::json& reply,

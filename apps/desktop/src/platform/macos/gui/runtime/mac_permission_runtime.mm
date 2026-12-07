@@ -4,11 +4,10 @@
 
 #include "rd_log.h"
 
+#import <AppKit/AppKit.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
-#include <cstdlib>
-#include <string>
 
 namespace crossdesk {
 
@@ -19,12 +18,9 @@ void OpenPrivacyPreferences(const char *pane) {
   if (pane == nullptr || pane[0] == '\0') {
     return;
   }
-
-  std::string command =
-      "open \"x-apple.systempreferences:com.apple.preference.security?";
-  command += pane;
-  command += "\"";
-  system(command.c_str());
+  NSString *url = [NSString stringWithFormat:
+      @"x-apple.systempreferences:com.apple.preference.security?%s", pane];
+  [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:url]];
 }
 } // namespace
 
@@ -59,28 +55,26 @@ bool GuiRuntime::CheckAccessibilityPermission() {
 
 void GuiRuntime::OpenAccessibilityPreferences() {
   if (mac_permission_migration_task_.valid()) return;
-  if (!mac_accessibility_permission_requested_) {
-    NSDictionary *options = @{(__bridge id)kAXTrustedCheckOptionPrompt : @YES};
-    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
-  } else {
-    OpenPrivacyPreferences("Privacy_Accessibility");
-  }
+  NSDictionary *options = @{(__bridge id)kAXTrustedCheckOptionPrompt : @YES};
+  AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+  OpenPrivacyPreferences("Privacy_Accessibility");
 }
 
 void GuiRuntime::OpenScreenRecordingPreferences() {
   if (mac_permission_migration_task_.valid()) return;
   if (@available(macOS 10.15, *)) {
-    if (!mac_screen_recording_permission_requested_) {
-      CGRequestScreenCaptureAccess();
-    } else {
-      OpenPrivacyPreferences("Privacy_ScreenCapture");
-    }
+    CGRequestScreenCaptureAccess();
+    OpenPrivacyPreferences("Privacy_ScreenCapture");
   } else {
     OpenPrivacyPreferences("Privacy_ScreenCapture");
   }
 }
 
 void GuiRuntime::RefreshMacPermissionStatus(bool force) {
+  const bool application_active = NSApp.isActive;
+  if (application_active != mac_permission_application_was_active_) force = true;
+  mac_permission_application_was_active_ = application_active;
+
   if (mac_permission_migration_task_.valid() &&
       mac_permission_migration_task_.wait_for(std::chrono::seconds(0)) ==
           std::future_status::ready) {

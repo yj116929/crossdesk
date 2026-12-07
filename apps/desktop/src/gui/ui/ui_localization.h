@@ -81,7 +81,7 @@ inline int ApplyMainWindowStrings(
   feedback.set_github(Text(localization::Literal("前往 GitHub 反馈", language)));
   feedback.set_github_hint(Text(localization::Literal("报告问题或提出功能建议。", language)));
   feedback.set_export(Text(localization::Literal("导出诊断日志", language)));
-  feedback.set_export_hint(Text(localization::Literal("将 CrossDesk、MiniRTC 日志和基本版本信息保存为 ZIP 文件。", language)));
+  feedback.set_export_hint(Text(localization::Literal("将 PerchDesk、MiniRTC 日志和基本版本信息保存为 ZIP 文件。", language)));
   feedback.set_exporting(Text(localization::Literal("正在导出…", language)));
   feedback.set_attachment_hint(Text(localization::Literal("请在 GitHub Issue 中附上导出的 ZIP 日志包，便于排查问题。", language)));
   feedback.set_close(Text(localization::message_close[language]));
@@ -130,8 +130,6 @@ inline int ApplyMainWindowStrings(
   strings.set_connect(Text(localization::connect[language]));
   strings.set_settings(Text(localization::settings[language]));
   strings.set_about(Text(localization::about[language]));
-  strings.set_sponsorship_title(Text(localization::sponsorship_title[language]));
-  strings.set_sponsor_via_afdian(Text(localization::sponsor_via_afdian[language]));
   strings.set_ok(Text(localization::ok[language]));
   strings.set_bitrate_warning(Text(localization::Literal(
       "读取本地配置时，以下无效的起始码率已回落到默认值。", language)));
@@ -174,6 +172,20 @@ inline int ApplyMainWindowStrings(
       Text(localization::self_hosted_server_address[language]));
   strings.set_server_port(
       Text(localization::self_hosted_server_port[language]));
+  strings.set_account_service_url_label(Text(localization::Literal(
+      "账号服务 HTTPS 地址", language)));
+  strings.set_account_title(Text(localization::Literal("账号", language)));
+  strings.set_account_summary(Text(localization::Literal("未登录", language)));
+  strings.set_account_action_label(Text(localization::Literal("管理", language)));
+  strings.set_my_devices_label(Text(localization::Literal("我的设备", language)));
+  strings.set_remote_help_label(Text(localization::Literal("远程协助", language)));
+  strings.set_account_management_label(Text(localization::Literal("账号管理", language)));
+  strings.set_no_bound_devices_label(Text(localization::Literal("暂无绑定设备", language)));
+  strings.set_sign_in_to_view_devices_label(
+      Text(localization::Literal("登录账号以查看设备", language)));
+  strings.set_linked_devices_hint(
+      Text(localization::Literal("账号设备会显示在这里。", language)));
+  strings.set_sign_in_label(Text(localization::Literal("登录", language)));
   strings.set_version(Text(localization::version[language]));
   strings.set_signal_connected(Text(localization::signal_connected[language]));
   strings.set_host_online(Text(localization::host_online[language]));

@@ -12,7 +12,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** One check per desktop session. State and completion callbacks run on main. */
 final class RemoteVersionCheck {
     static final String NOTICE = "被控端版本过低，请升级到最新版本。";
-    static final String RELEASE_URL = "https://version.crossdesk.cn/version.json";
+    static final String RELEASE_URL = "https://api.github.com/repos/yj116929/crossdesk/releases/latest";
     interface Cancellation { void cancel(); }
     interface Fetcher { Cancellation fetch(Consumer<byte[]> completion); }
 
@@ -93,6 +93,9 @@ final class RemoteVersionCheck {
                 opened.setReadTimeout(10000);
                 opened.setUseCaches(false);
                 opened.setInstanceFollowRedirects(false);
+                opened.setRequestProperty("Accept", "application/vnd.github+json");
+                opened.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+                opened.setRequestProperty("User-Agent", "PerchDesk-Android");
                 if (opened.getResponseCode() == 200 && opened.getContentLengthLong() <= MAX_BYTES) {
                     try (InputStream input = opened.getInputStream();
                          ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -105,6 +108,7 @@ final class RemoteVersionCheck {
                         if (!cancelled) result = output.toByteArray();
                     }
                 }
+                result = GitHubReleaseMetadata.normalize(result);
             } catch (Exception ignored) {
                 // A failed check is silent, as on iOS; it never interrupts control.
             } finally {

@@ -9,7 +9,7 @@ std::string LinuxUpdateDownloadUrl(const nlohmann::json& manifest,
                                    const VersionInfo& latest,
                                    const std::string& architecture,
                                    const std::filesystem::path& executable_dir) {
-  const std::string fallback = "https://github.com/kunkundi/crossdesk/releases";
+  const std::string fallback = "https://github.com/yj116929/crossdesk/releases";
   if ((architecture != "amd64" && architecture != "arm64") ||
       executable_dir.empty()) {
     return fallback;
@@ -32,20 +32,14 @@ std::string LinuxUpdateDownloadUrl(const nlohmann::json& manifest,
   }
 
   try {
-    const auto& download = manifest.at("downloads").at(key);
-    const auto version = ParseVersionInfoJSON(download.dump());
-    // A partial release can leave older downloads in the merged manifest.
-    if (!version || version->version != latest.version ||
-        IsNewerVersionWithMetadata(version->version, latest.version,
-                                   latest.release_date, latest.patch)) {
-      return fallback;
-    }
     const std::string filename = package_name + "-linux-" + architecture +
                                  "-v" + latest.version + ".deb";
-    const std::string url = "https://downloads.crossdesk.cn/" + filename;
-    // Verify the variant in the asset name too, not just the manifest key.
-    if (download.at("filename") == filename && download.at("url") == url) {
-      return url;
+    for (const auto& asset : manifest.at("assets")) {
+      if (asset.value("name", "") != filename) continue;
+      const std::string url = asset.value("browser_download_url", "");
+      constexpr std::string_view prefix =
+          "https://github.com/yj116929/crossdesk/releases/download/";
+      if (url.compare(0, prefix.size(), prefix) == 0) return url;
     }
   } catch (const nlohmann::json::exception&) {
   }

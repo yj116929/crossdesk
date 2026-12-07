@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cwchar>
 #include <fcntl.h>
 #include <io.h>
 #include <random>
@@ -403,7 +404,7 @@ RawTerminal::RawTerminal(int input, int output) {
   console_output = output;
 }
 RawTerminal::~RawTerminal() = default;
-std::string Password() {
+std::string Password(bool allow_empty) {
   HANDLE input = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                              OPEN_EXISTING, 0, nullptr);
@@ -435,7 +436,12 @@ std::string Password() {
     throw std::runtime_error("cannot disable password echo");
   restore.active = true;
   DWORD count;
-  WriteConsoleW(output, L"Remote password: ", 17, &count, nullptr);
+  const wchar_t* prompt = allow_empty
+      ? L"Remote password (leave empty for a device bound to your account): "
+      : L"Remote password: ";
+  WriteConsoleW(output, prompt,
+                static_cast<DWORD>(std::wcslen(prompt)),
+                &count, nullptr);
   std::wstring value;
   while (!interrupted) {
     if (WaitForSingleObject(input, 100) != WAIT_OBJECT_0)
@@ -449,6 +455,14 @@ std::string Password() {
     wchar_t c = record.Event.KeyEvent.uChar.UnicodeChar;
     if (c == L'\r') {
       auto result = Utf8(value);
+      if (result.empty() && !allow_empty) {
+        value.clear();
+        const wchar_t retry[] = L"\r\nPassword is required.\r\nRemote password: ";
+        WriteConsoleW(output, retry,
+                      static_cast<DWORD>(sizeof(retry) / sizeof(retry[0]) - 1),
+                      &count, nullptr);
+        continue;
+      }
       if (result.size() <= 256)
         return result;
       break;

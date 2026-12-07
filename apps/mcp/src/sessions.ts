@@ -103,12 +103,31 @@ export class Sessions {
   private connectionDone = new Set<Promise<void>>();
   private closing = false;
   private binary?: Promise<string>;
+  private ownsAccountHostDevice?: (deviceId: string) => Promise<boolean>;
   constructor(
     readonly store: DeviceStore,
     readonly policy: Panel,
     private nativePath?: string,
     private videoOptions?: VideoOptions,
+    private signalLoginCredentials?: () => Promise<Data>,
   ) {}
+  setSignalLoginCredentials(provider: () => Promise<Data>) {
+    this.signalLoginCredentials = provider;
+  }
+  setOwnsAccountHostDevice(provider: (deviceId: string) => Promise<boolean>) {
+    this.ownsAccountHostDevice = provider;
+  }
+  private async connectionPassword(device: Device): Promise<string> {
+    if (this.ownsAccountHostDevice &&
+        await this.ownsAccountHostDevice(device.device_id)) return "";
+    try {
+      return await this.store.password(device);
+    } catch (error) {
+      if ((error as Failure).code === "AUTH_REQUIRED" && this.ownsAccountHostDevice &&
+          await this.ownsAccountHostDevice(device.device_id)) return "";
+      throw error;
+    }
+  }
   choose(apps: boolean, preferHostBrowser = false): View["panel"] {
     if (this.policy === "apps" && !apps) throw new Failure("PANEL_UNSUPPORTED");
     if (this.policy !== "auto") return this.policy;
@@ -371,7 +390,7 @@ export class Sessions {
         throw new Failure("DEVICE_ALIAS_CONFLICT");
       if (!device.authorization || (s.mode === "control" && device.authorization !== "control"))
         throw new Failure("AUTH_REQUIRED");
-      await this.store.password(device);
+      await this.connectionPassword(device);
       if (s.closing || this.active.get(s.id) !== s) throw new Failure("SESSION_CLOSED");
     }
     s.recoveryEnabled = enabled;
@@ -436,7 +455,7 @@ export class Sessions {
       throw new Failure("AUTH_REQUIRED");
     return this.connect(
       d,
-      await this.waitStatus(this.store.password(d), signal),
+      await this.waitStatus(this.connectionPassword(d), signal),
       mode,
       display,
       undefined,
@@ -465,7 +484,15 @@ export class Sessions {
       throw new Failure("UNLOCK_CREDENTIAL_REQUIRED");
     if (p.unlock_password && !p.remember_unlock_password)
       throw new Failure("SAVE_UNLOCK_REQUIRED");
-    let password = p.password ?? (await this.store.password(d));
+    let password: string;
+    if (p.password !== undefined) {
+      if (!p.password && this.ownsAccountHostDevice &&
+          !await this.ownsAccountHostDevice(d.device_id))
+        throw new Failure("AUTH_REQUIRED");
+      password = p.password;
+    } else {
+      password = await this.connectionPassword(d);
+    }
     p.password = undefined;
     // Persist only after successful authentication, avoiding poisoned saved passwords.
     const result = await this.connect(
@@ -481,7 +508,8 @@ export class Sessions {
       delete d.unlock_credential;
       delete d.unlock_environment_variable;
       try {
-        await this.store.save(d, p.remember_password ? password : undefined, p.unlock_password);
+        await this.store.save(d, p.remember_password && password ? password : undefined,
+          p.unlock_password);
       } catch (error) {
         result.persistence_error =
           error instanceof Failure ? error.code : "CONFIG_WRITE_FAILED";
@@ -573,6 +601,7 @@ export class Sessions {
         password,
         mode,
         display,
+        this.signalLoginCredentials ? await this.signalLoginCredentials() : undefined,
         signal,
       );
       password = "";
@@ -1216,5 +1245,10 @@ export class Sessions {
     this.views.clear();
     const error = results.find((result) => result.status === "rejected");
     if (error?.status === "rejected") throw error.reason;
+  }
+  async revokeAllSessions() {
+    const sessions = [...this.active.keys()];
+    for (const id of sessions) await this.disconnect(id).catch(() => {});
+    this.views.clear();
   }
 }

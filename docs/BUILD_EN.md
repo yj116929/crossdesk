@@ -20,7 +20,7 @@ The HarmonyOS Slint desktop port compiles the shared desktop UI and application 
 Install Visual Studio 2022 with the **Desktop development with C++** workload, Windows SDK, and **C++ Clang Compiler for Windows** component, plus Xmake. Windows x64 builds use clang-cl for libyuv to enable SIMD conversion and scaling; the application still uses MSVC. In a developer PowerShell, run:
 
 ```powershell
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 xmake f -c -p windows -a x64 -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy crossdesk
@@ -42,7 +42,7 @@ See the [Windows packaging script](../apps/desktop/scripts/windows/pkg_x64.ps1) 
 Install Xcode and its command-line tools, plus Xmake, then run:
 
 ```bash
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 xmake f -c -m release --target_minver=14.0 --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy crossdesk
@@ -50,6 +50,16 @@ xmake r crossdesk
 ```
 
 The current CI sets macOS 14.0 as the minimum target for both Intel and Apple Silicon. Check the [workflow](../.github/workflows/build.yml) for its Xcode/SDK versions. Package with the script matching your architecture:
+
+For a local Apple Silicon `.app` test build, use:
+
+```bash
+# First use only. Add the local PerchDesk signing identity to the login keychain.
+python3 apps/desktop/scripts/macos/ensure_local_signing_identity.py
+./apps/desktop/scripts/macos/build_app_arm64.sh
+```
+
+Local test builds reuse this signing identity. On its first use, approve `codesign` access to the private key in the macOS prompt. Moving from an older ad-hoc build to this signing identity requires granting permissions once. For later builds, fully quit the old app and replace it at the same path. Check permission status under Settings → System Permissions.
 
 ```bash
 # Apple Silicon
@@ -66,7 +76,7 @@ Per-service progress is stored in `~/Library/Application Support/CrossDesk/Permi
 
 ### Developer ID signing and notarization
 
-By default, packaging uses ad-hoc app signatures and leaves the installer unsigned for local development. For distribution, install both `Developer ID Application` and `Developer ID Installer` certificates and their private keys from the same team in your keychain. Configure their full names and your team ID:
+Without Developer ID configured, the installer itself is unsigned. To explicitly create a temporary ad-hoc build, set `CROSSDESK_MACOS_SIGN_IDENTITY=-`. For distribution, install both `Developer ID Application` and `Developer ID Installer` certificates and their private keys from the same team in your keychain. Configure their full names and your team ID:
 
 ```bash
 export CROSSDESK_MACOS_SIGN_IDENTITY='Developer ID Application: Your Organization (TEAMID)'
@@ -156,7 +166,7 @@ below selects it explicitly.
 Clone the submodules and build a release binary:
 
 ```bash
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 
 # Run this when the repository has already been cloned

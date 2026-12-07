@@ -1,0 +1,786 @@
+import { RoundedLineEdit } from "rounded_line_edit.slint";
+import { ScrollView } from "std-widgets.slint";
+import { UiRadius } from "ui_radius.slint";
+import { FlatSurface, UiSurface } from "ui_surface.slint";
+import { SettingsButton } from "settings_controls.slint";
+
+export struct AccountDeviceRow {
+    installation-id: string,
+    name: string,
+    platform: string,
+    host-summary: string,
+    current: bool,
+}
+
+export struct AccountAdminRow {
+    account-id: string,
+    email: string,
+    status: string,
+    turn-access: bool,
+    device-count: string,
+    disabled: bool,
+}
+
+export component AccountWindow inherits Window {
+    title: root.title-label;
+    preferred-width: 680px;
+    preferred-height: 700px;
+    min-width: 560px;
+    min-height: 650px;
+    background: #f1f5fa;
+
+    in property <string> title-label: "Account";
+    in property <string> sign-in-label: "Sign in";
+    in property <string> register-label: "Register";
+    in property <string> reset-label: "Forgot password";
+    in property <string> email-label: "Email";
+    in property <string> password-label: "Password";
+    in property <string> new-password-label: "New password";
+    in property <string> code-label: "Email verification code";
+    in property <string> resend-label: "Send code";
+    in property <string> verify-label: "Continue";
+    in property <string> register-submit-label: "Create account";
+    in property <string> reset-submit-label: "Reset password";
+    in property <string> close-label: "Close";
+    in property <string> devices-label: "Devices";
+    in property <string> admin-label: "Account management";
+    in property <string> refresh-label: "Refresh";
+    in property <string> logout-label: "Sign out";
+    in property <string> remove-label: "Remove";
+    in property <string> whitelist-label: "Registration allowlist";
+    in property <string> add-label: "Add";
+    in property <string> accounts-label: "Accounts";
+    in property <string> previous-label: "Previous";
+    in property <string> next-label: "Next";
+    in property <string> enabled-label: "Disable TURN";
+    in property <string> disabled-label: "Enable TURN";
+    in property <string> disable-account-label: "Disable account";
+    in property <string> current-label: "This device";
+    in property <string> not-signed-in-label: "Not signed in";
+    in property <string> service-url-hint: "Account service URL is not configured";
+    in property <string> account-email: "";
+    in property <string> status-text: "";
+    in property <string> service-url: "";
+    in property <bool> signed-in: false;
+    in property <bool> administrator: false;
+    in property <bool> busy: false;
+    in property <bool> verification-required: false;
+    in property <bool> status-error: false;
+    in-out property <int> auth-mode: 0;
+    in-out property <int> view: 0;
+    in-out property <string> email: "";
+    in-out property <string> password: "";
+    in-out property <string> code: "";
+    in-out property <string> whitelist-email: "";
+    in property <[AccountDeviceRow]> devices;
+    in property <[string]> registration-emails;
+    in property <[AccountAdminRow]> accounts;
+    in property <int> admin-page: 1;
+    in property <int> admin-pages: 1;
+
+    callback submit-auth(int, string, string, string);
+    callback switch-auth-mode(int);
+    callback close-account-window();
+    callback refresh-account-data();
+    callback logout-account();
+    callback remove-installation(string);
+    callback add-registration-email(string);
+    callback remove-registration-email(string);
+    callback set-turn-access(string, bool);
+    callback disable-account(string);
+    callback change-admin-page(int);
+
+    Rectangle {
+        x: 24px;
+        y: 16px;
+        width: parent.width - 48px;
+        height: 56px;
+        background: white;
+        border-radius: UiRadius.surface;
+
+        Image {
+            x: 16px;
+            y: 6px;
+            width: 148px;
+            height: 44px;
+            source: @image-url("../../../resources/perchdesk-logo-lockup.png");
+            image-fit: contain;
+            accessible-role: none;
+        }
+
+        Text {
+            x: 178px;
+            y: 12px;
+            width: parent.width - 280px;
+            height: 32px;
+            text: root.title-label;
+            color: #1d2d43;
+            font-size: 19px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        SettingsButton {
+            x: parent.width - 92px;
+            y: 11px;
+            width: 76px;
+            height: 34px;
+            text: root.close-label;
+            clicked => { root.close-account-window(); }
+        }
+    }
+
+    if !root.signed-in: FlatSurface {
+        x: 24px;
+        y: 84px;
+        width: parent.width - 48px;
+        height: parent.height - 108px;
+        background: white;
+        outline-color: UiSurface.edge;
+        border-radius: UiRadius.surface;
+
+        Rectangle {
+            x: 20px;
+            y: 18px;
+            width: parent.width - 40px;
+            height: 44px;
+            background: #f1f4f9;
+            border-radius: UiRadius.control;
+
+            if root.auth-mode == 0: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width / 3;
+                height: parent.height;
+                background: white;
+                border-radius: UiRadius.control;
+                border-width: 1px;
+                border-color: #dce4ee;
+            }
+            if root.auth-mode == 1: Rectangle {
+                x: parent.width / 3;
+                y: 0px;
+                width: parent.width / 3;
+                height: parent.height;
+                background: white;
+                border-radius: UiRadius.control;
+                border-width: 1px;
+                border-color: #dce4ee;
+            }
+            if root.auth-mode == 2: Rectangle {
+                x: 2 * parent.width / 3;
+                y: 0px;
+                width: parent.width / 3;
+                height: parent.height;
+                background: white;
+                border-radius: UiRadius.control;
+                border-width: 1px;
+                border-color: #dce4ee;
+            }
+
+            for label[index] in [root.sign-in-label, root.register-label, root.reset-label]: Rectangle {
+                x: index * (parent.width / 3);
+                y: 0px;
+                width: parent.width / 3;
+                height: parent.height;
+                accessible-role: button;
+                accessible-label: label;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: label;
+                    color: root.auth-mode == index ? #245bd6 : #66768c;
+                    font-size: 13px;
+                    font-weight: root.auth-mode == index ? 600 : 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.switch-auth-mode(index); }
+                }
+            }
+        }
+
+        VerticalLayout {
+            x: 30px;
+            y: 84px + max(0px, (parent.height - 104px - self.preferred-height) / 2);
+            width: parent.width - 60px;
+            height: self.preferred-height;
+            spacing: 12px;
+
+            Rectangle {
+                width: parent.width;
+                height: 68px;
+                Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: 18px;
+                    text: root.email-label;
+                    color: #34445a;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                RoundedLineEdit {
+                    x: 0px;
+                    y: 24px;
+                    width: parent.width;
+                    height: 40px;
+                    text <=> root.email;
+                    placeholder-text: "name@example.com";
+                    enabled: !root.busy && !(root.auth-mode != 0 && root.verification-required);
+                }
+            }
+
+            if (root.auth-mode == 0 && !root.verification-required) ||
+               (root.auth-mode != 0 && root.verification-required): Rectangle {
+                width: parent.width;
+                height: 68px;
+                Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: 18px;
+                    text: root.auth-mode == 0 ? root.password-label : root.new-password-label;
+                    color: #34445a;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                RoundedLineEdit {
+                    x: 0px;
+                    y: 24px;
+                    width: parent.width;
+                    height: 40px;
+                    text <=> root.password;
+                    input-type: InputType.password;
+                    enabled: !root.busy;
+                }
+            }
+
+            if root.verification-required: Rectangle {
+                width: parent.width;
+                height: 68px;
+                Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: 18px;
+                    text: root.code-label;
+                    color: #34445a;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                RoundedLineEdit {
+                    x: 0px;
+                    y: 24px;
+                    width: parent.width;
+                    height: 40px;
+                    text <=> root.code;
+                    placeholder-text: "123456";
+                    input-type: InputType.number;
+                    enabled: !root.busy;
+                }
+            }
+
+            SettingsButton {
+                width: parent.width;
+                height: 42px;
+                primary: true;
+                text: root.busy ? "…" : root.auth-mode == 0 ? root.sign-in-label
+                    : !root.verification-required ? root.resend-label
+                    : root.auth-mode == 1 ? root.register-submit-label : root.reset-submit-label;
+                enabled: !root.busy;
+                clicked => { root.submit-auth(root.auth-mode, root.email, root.password, root.code); }
+            }
+
+            if root.status-text != "": Rectangle {
+                width: parent.width;
+                height: 50px;
+                background: root.status-error ? #fff1f0 : #f3f6fa;
+                border-radius: UiRadius.control;
+                border-width: 1px;
+                border-color: root.status-error ? #f3c6c3 : #e6ebf2;
+                Text {
+                    x: 14px;
+                    y: 6px;
+                    width: parent.width - 28px;
+                    height: parent.height - 12px;
+                    text: root.status-text;
+                    color: root.status-error ? #b42318 : #596b82;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        if root.service-url == "": Rectangle {
+            x: 20px;
+            y: parent.height - 54px;
+            width: parent.width - 40px;
+            height: 34px;
+            background: #fff7ed;
+            border-radius: UiRadius.control;
+            Text {
+                x: 12px;
+                y: 4px;
+                width: parent.width - 24px;
+                height: parent.height - 8px;
+                text: root.service-url-hint;
+                color: #9a4c12;
+                font-size: 11px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if root.signed-in: Rectangle {
+        x: 24px;
+        y: 84px;
+        width: parent.width - 48px;
+        height: parent.height - 108px;
+        background: transparent;
+
+        FlatSurface {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 78px;
+            background: white;
+            outline-color: UiSurface.edge;
+            border-radius: UiRadius.surface;
+
+            Image {
+                x: 16px;
+                y: 17px;
+                width: 44px;
+                height: 44px;
+                source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                image-fit: contain;
+                accessible-role: none;
+            }
+            Text {
+                x: 72px;
+                y: 13px;
+                width: parent.width - 300px;
+                height: 24px;
+                text: root.account-email;
+                color: #1d2d43;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: 72px;
+                y: 40px;
+                width: parent.width - 300px;
+                height: 20px;
+                text: root.status-text;
+                color: root.status-error ? #b42318 : #66768c;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            SettingsButton {
+                x: parent.width - 184px;
+                y: 22px;
+                width: 82px;
+                height: 34px;
+                text: root.refresh-label;
+                enabled: !root.busy;
+                clicked => { root.refresh-account-data(); }
+            }
+            SettingsButton {
+                x: parent.width - 94px;
+                y: 22px;
+                width: 82px;
+                height: 34px;
+                text: root.logout-label;
+                enabled: !root.busy;
+                clicked => { root.logout-account(); }
+            }
+        }
+
+        Rectangle {
+            x: 0px;
+            y: 92px;
+            width: parent.width;
+            height: 42px;
+            background: #e9eef5;
+            border-radius: UiRadius.control;
+
+            if root.view == 0: Rectangle {
+                x: 4px;
+                y: 4px;
+                width: root.administrator ? parent.width / 2 - 6px : parent.width - 8px;
+                height: parent.height - 8px;
+                background: white;
+                border-radius: UiRadius.control;
+                border-width: 1px;
+                border-color: #dce4ee;
+            }
+            if root.administrator && root.view == 1: Rectangle {
+                x: parent.width / 2 + 2px;
+                y: 4px;
+                width: parent.width / 2 - 6px;
+                height: parent.height - 8px;
+                background: white;
+                border-radius: UiRadius.control;
+                border-width: 1px;
+                border-color: #dce4ee;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.administrator ? parent.width / 2 : parent.width;
+                height: parent.height;
+                accessible-role: button;
+                accessible-label: root.devices-label;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.devices-label;
+                    color: #34445a;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.view = 0; root.refresh-account-data(); }
+                }
+            }
+            if root.administrator: Rectangle {
+                x: parent.width / 2;
+                y: 0px;
+                width: parent.width / 2;
+                height: parent.height;
+                accessible-role: button;
+                accessible-label: root.admin-label;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.admin-label;
+                    color: #34445a;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.view = 1; root.change-admin-page(1); }
+                }
+            }
+        }
+
+        if root.view == 0: FlatSurface {
+            x: 0px;
+            y: 148px;
+            width: parent.width;
+            height: parent.height - 148px;
+            background: white;
+            outline-color: UiSurface.edge;
+            border-radius: UiRadius.surface;
+            ScrollView {
+                x: 14px;
+                y: 14px;
+                width: parent.width - 28px;
+                height: parent.height - 28px;
+                viewport-width: self.visible-width;
+                viewport-height: device-list.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
+
+                device-list := VerticalLayout {
+                    width: parent.width - 4px;
+                    height: self.preferred-height;
+                    padding: 0px;
+                    spacing: 10px;
+
+                    if root.devices.length == 0: Rectangle {
+                        width: parent.width;
+                        height: 128px;
+                        background: #f6f8fb;
+                        border-radius: UiRadius.surface;
+                        border-width: 1px;
+                        border-color: #e6ebf2;
+                        Text {
+                            width: parent.width - 32px;
+                            x: 16px;
+                            y: 0px;
+                            height: parent.height;
+                            text: root.not-signed-in-label;
+                            color: #66768c;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    for device in root.devices: Rectangle {
+                        width: parent.width;
+                        height: 112px;
+                        background: #f8fafc;
+                        border-radius: UiRadius.surface;
+                        border-width: 1px;
+                        border-color: #e4eaf2;
+
+                        Text {
+                            x: 16px;
+                            y: 12px;
+                            width: parent.width - 144px;
+                            height: 22px;
+                            text: device.name + " · " + device.platform;
+                            color: #1d2d43;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        SettingsButton {
+                            x: parent.width - 104px;
+                            y: 10px;
+                            width: 88px;
+                            height: 34px;
+                            text: root.remove-label;
+                            destructive: true;
+                            enabled: !root.busy;
+                            clicked => { root.remove-installation(device.installation-id); }
+                        }
+                        Text {
+                            x: 16px;
+                            y: 42px;
+                            width: parent.width - 32px;
+                            height: 36px;
+                            text: device.host-summary;
+                            color: #53657c;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            x: 16px;
+                            y: 82px;
+                            width: parent.width - 32px;
+                            height: 18px;
+                            text: device.current ? root.current-label : device.installation-id;
+                            color: device.current ? #16704d : #77869a;
+                            font-size: 10px;
+                            font-weight: device.current ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.view == 1 && root.administrator: FlatSurface {
+            x: 0px;
+            y: 148px;
+            width: parent.width;
+            height: parent.height - 148px;
+            background: white;
+            outline-color: UiSurface.edge;
+            border-radius: UiRadius.surface;
+
+            Text {
+                x: 18px;
+                y: 14px;
+                width: parent.width - 36px;
+                height: 20px;
+                text: root.whitelist-label;
+                color: #34445a;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            RoundedLineEdit {
+                x: 18px;
+                y: 42px;
+                width: parent.width - 126px;
+                height: 38px;
+                text <=> root.whitelist-email;
+                placeholder-text: "name@example.com";
+                enabled: !root.busy;
+            }
+            SettingsButton {
+                x: parent.width - 96px;
+                y: 42px;
+                width: 78px;
+                height: 38px;
+                text: root.add-label;
+                primary: true;
+                enabled: !root.busy;
+                clicked => { root.add-registration-email(root.whitelist-email); }
+            }
+
+            allowlist-scroll := ScrollView {
+                x: 18px;
+                y: 90px;
+                width: parent.width - 36px;
+                height: 82px;
+                viewport-width: self.visible-width;
+                viewport-height: whitelist-list.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
+
+                whitelist-list := VerticalLayout {
+                    width: parent.width - 4px;
+                    height: self.preferred-height;
+                    padding: 0px;
+                    spacing: 4px;
+                    for email in root.registration-emails: Rectangle {
+                        width: parent.width;
+                        height: 32px;
+                        background: #f8fafc;
+                        border-radius: UiRadius.control;
+                        Text {
+                            x: 10px;
+                            y: 0px;
+                            width: parent.width - 108px;
+                            height: parent.height;
+                            text: email;
+                            color: #53657c;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        SettingsButton {
+                            x: parent.width - 88px;
+                            y: 3px;
+                            width: 78px;
+                            height: 26px;
+                            text: root.remove-label;
+                            destructive: true;
+                            enabled: !root.busy;
+                            clicked => { root.remove-registration-email(email); }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 18px;
+                y: 184px;
+                width: parent.width - 36px;
+                height: 1px;
+                background: UiSurface.separator;
+            }
+            Text {
+                x: 18px;
+                y: 196px;
+                width: parent.width - 36px;
+                height: 20px;
+                text: root.accounts-label;
+                color: #34445a;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            accounts-scroll := ScrollView {
+                x: 18px;
+                y: 224px;
+                width: parent.width - 36px;
+                height: parent.height - 270px;
+                viewport-width: self.visible-width;
+                viewport-height: accounts-list.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
+
+                accounts-list := VerticalLayout {
+                    width: parent.width - 4px;
+                    height: self.preferred-height;
+                    padding: 0px;
+                    spacing: 8px;
+                    for account in root.accounts: Rectangle {
+                        width: parent.width;
+                        height: 76px;
+                        background: #f8fafc;
+                        border-radius: UiRadius.control;
+                        border-width: 1px;
+                        border-color: #e8edf3;
+                        Text {
+                            x: 12px;
+                            y: 10px;
+                            width: parent.width - 252px;
+                            height: 22px;
+                            text: account.email;
+                            color: #1d2d43;
+                            font-size: 11px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            x: 12px;
+                            y: 39px;
+                            width: parent.width - 252px;
+                            height: 20px;
+                            text: account.status + " · " + account.device-count;
+                            color: #66768c;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        SettingsButton {
+                            x: parent.width - 238px;
+                            y: 20px;
+                            width: 128px;
+                            height: 36px;
+                            text: account.turn-access ? root.enabled-label : root.disabled-label;
+                            enabled: !root.busy;
+                            clicked => { root.set-turn-access(account.account-id, !account.turn-access); }
+                        }
+                        SettingsButton {
+                            x: parent.width - 100px;
+                            y: 20px;
+                            width: 88px;
+                            height: 36px;
+                            text: root.disable-account-label;
+                            destructive: true;
+                            enabled: !root.busy && !account.disabled;
+                            clicked => { root.disable-account(account.account-id); }
+                        }
+                    }
+                }
+            }
+            SettingsButton {
+                x: 18px;
+                y: parent.height - 40px;
+                width: 96px;
+                height: 32px;
+                text: root.previous-label;
+                enabled: !root.busy && root.admin-page > 1;
+                clicked => { root.change-admin-page(root.admin-page - 1); }
+            }
+            Text {
+                x: 124px;
+                y: parent.height - 40px;
+                width: parent.width - 248px;
+                height: 32px;
+                text: root.admin-page + " / " + root.admin-pages;
+                color: #66768c;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            SettingsButton {
+                x: parent.width - 114px;
+                y: parent.height - 40px;
+                width: 96px;
+                height: 32px;
+                text: root.next-label;
+                enabled: !root.busy && root.admin-page < root.admin-pages;
+                clicked => { root.change-admin-page(root.admin-page + 1); }
+            }
+        }
+    }
+}

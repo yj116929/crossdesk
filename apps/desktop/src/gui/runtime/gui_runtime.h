@@ -33,6 +33,7 @@
 #include "runtime/peer_transport.h"
 #include "runtime/privacy_session_policy.h"
 #include "runtime/trusted_devices.h"
+#include "runtime/account_session.h"
 #ifdef __APPLE__
 #include "platform/macos/gui/runtime/mac_permission_migration.h"
 #endif
@@ -65,6 +66,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   static void SdlCaptureAudioOut(void* userdata, uint8_t* stream, int len);
 
   void InitializeLan();
+  bool InitializeAccountSession();
   void ApplyLanSettings();
   bool LanAvailable() const;
   void TickLan();
@@ -244,6 +246,15 @@ class GuiRuntime : protected gui_detail::GuiState {
   void AnnounceHostCapabilities(const std::string& id);
 #ifdef _WIN32
   std::shared_ptr<LocalHostChannel> local_host_;
+  std::string unattended_account_credential_update_;
+  bool unattended_account_credential_clear_pending_ = false;
+  bool unattended_account_credential_read_pending_ = false;
+  bool unattended_account_credential_clear_ack_pending_ = false;
+  uint64_t unattended_account_credential_clear_ack_generation_ = 0;
+  std::string unattended_account_credential_clear_ack_url_;
+  bool unattended_account_session_changed_ = false;
+  uint64_t unattended_account_credential_generation_ = 0;
+  bool unattended_account_credential_revoked_ = false;
   std::atomic<bool> local_gui_ready_{false};
   std::mutex local_host_state_mutex_;
   std::map<std::string, nlohmann::json> local_controller_info_;
@@ -315,6 +326,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   SessionDeviceManager devices_;
   FileTransferManager transfers_;
   SettingsManager settings_;
+  AccountSession account_session_;
   RemoteResolutionStore remote_resolutions_;
   KeyboardController keyboard_;
   RemoteInputDispatcher remote_input_;

@@ -134,8 +134,9 @@ struct Record {
 };
 class Automation {
 public:
-  Automation(int output, SessionOptions options, int password, bool video)
+  Automation(int output, SessionOptions options, int password, int account_auth, bool video)
       : output_(output), options_(std::move(options)), password_fd_(password),
+        account_auth_fd_(account_auth),
         video_(video ? std::make_unique<VideoServer>() : nullptr) {}
   ~Automation() { session_.Disconnect(); }
   int Run() {
@@ -847,6 +848,32 @@ private:
     std::fill(secret.begin(), secret.end(), '\0');
     throw std::invalid_argument("CREDENTIAL_TIMEOUT");
   }
+  json AccountAuth() {
+    if (account_auth_read_ || account_auth_fd_ < 3 || account_auth_fd_ > 1024)
+      throw std::invalid_argument("ACCOUNT_LOGIN_REQUIRED");
+    account_auth_read_ = true;
+    std::string secret;
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    while (!interrupted && Clock::now() < deadline) {
+      if (!WaitReadable(account_auth_fd_, 10)) continue;
+      char c;
+      const auto n = Read(account_auth_fd_, &c, 1);
+      if (n == 0) break;
+      if (n < 0) {
+        if (errno == EINTR || errno == EAGAIN) continue;
+        throw std::invalid_argument("ACCOUNT_CREDENTIAL_CHANNEL_FAILED");
+      }
+      if (c == '\n') break;
+      if (!c || secret.size() >= 16384)
+        throw std::invalid_argument("ACCOUNT_CREDENTIAL_INVALID");
+      secret += c;
+    }
+    if (secret.empty()) throw std::invalid_argument("ACCOUNT_LOGIN_REQUIRED");
+    auto credentials = ParseBoundedJson(secret);
+    std::fill(secret.begin(), secret.end(), '\0');
+    if (!credentials.is_object()) throw std::invalid_argument("ACCOUNT_CREDENTIAL_INVALID");
+    return credentials;
+  }
   bool Handle(const json &j) {
     json id = nullptr;
     try {
@@ -907,7 +934,7 @@ private:
         connected_once_ = true;
         paused_ = false;
         allowed_ = mode == "control";
-        session_.Connect(options_, device, std::move(password));
+        session_.Connect(options_, device, std::move(password), AccountAuth());
         session_.SetControl(allowed_);
       } else if (method == "screenshot" || method == "preview") {
         CaptureFrame(j, id, method == "preview");
@@ -1238,7 +1265,8 @@ private:
   Responses output_;
   SessionOptions options_;
   std::string decode_path_ = "browser", decoder_ = "auto";
-  int password_fd_, output_fd_ = -1;
+  int password_fd_, account_auth_fd_, output_fd_ = -1;
+  bool account_auth_read_ = false;
   bool hello_ = false, connected_once_ = false, allowed_ = false,
        paused_ = false;
   bool human_control_ = false;
@@ -1268,8 +1296,9 @@ private:
 };
 } // namespace
 int Agent(int output_fd, SessionOptions options, int password_fd,
-          bool video_websocket) {
-  Automation automation(output_fd, std::move(options), password_fd, video_websocket);
+          bool video_websocket, int account_auth_fd) {
+  Automation automation(output_fd, std::move(options), password_fd, account_auth_fd,
+                        video_websocket);
   automation.SetOutputFd(output_fd);
   return automation.Run();
 }

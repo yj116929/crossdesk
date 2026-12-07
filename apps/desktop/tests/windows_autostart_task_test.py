@@ -27,7 +27,7 @@ class AutostartTaskTest(unittest.TestCase):
 int main() {
   std::cout << crossdesk::platform::kAutostartRequiresElevation << '\n';
   const auto xml = crossdesk::platform::BuildAutostartTaskXml(
-      L"S-1-5-21-123-456-789-1001", L"C:\\程序 & Tools\\CrossDesk.exe",
+      L"S-1-5-21-123-456-789-1001", L"C:\\程序 & Tools\\PerchDesk.exe",
       L"C:\\程序 & Tools");
   for (wchar_t character : xml) std::cout << static_cast<unsigned>(character) << ' ';
 }
@@ -65,7 +65,7 @@ int main() {
         self.assertEqual(self.text("t:Triggers/t:LogonTrigger/t:Enabled"), "true")
 
     def test_command_is_not_shell_interpreted_and_unicode_round_trips(self):
-        self.assertEqual(self.text("t:Actions/t:Exec/t:Command"), r"C:\程序 & Tools\CrossDesk.exe")
+        self.assertEqual(self.text("t:Actions/t:Exec/t:Command"), r"C:\程序 & Tools\PerchDesk.exe")
         self.assertEqual(self.text("t:Actions/t:Exec/t:WorkingDirectory"), r"C:\程序 & Tools")
         self.assertIsNone(self.text("t:Actions/t:Exec/t:Arguments"))
         task = self.variants["installed"][1]

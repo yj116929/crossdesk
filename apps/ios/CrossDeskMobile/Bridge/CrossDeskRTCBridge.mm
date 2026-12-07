@@ -27,6 +27,7 @@
 #include "../../../../libs/controller/include/mobile_device_trust.h"
 #include "../../../../libs/controller/include/mobile_direct_connection.h"
 #include "../../../../libs/controller/include/history_server_endpoint.h"
+#include "../../../../libs/controller/include/signal_server_capabilities.h"
 
 namespace {
 
@@ -274,6 +275,48 @@ std::unique_ptr<DeviceTrustIdentity> LoadDeviceTrustIdentity() {
   throw std::runtime_error("Device signing identity unavailable");
 }
 
+std::unique_ptr<DeviceTrustIdentity> LoadAccountDeviceTrustIdentity(NSString *accountID) {
+  if (accountID.length != 24) throw std::runtime_error("Invalid account signing scope");
+  NSString *service = [NSString stringWithFormat:@"cn.crossdesk.mobile.account-device-trust.%@", accountID];
+  NSString *marker = [NSString stringWithFormat:@"CrossDeskAccountTrustInitialized.%@", accountID];
+  static std::mutex mutex;
+  std::lock_guard<std::mutex> lock(mutex);
+  NSDictionary *query = @{
+    (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+    (__bridge id)kSecAttrService: service,
+    (__bridge id)kSecAttrAccount: @"v1",
+    (__bridge id)kSecAttrSynchronizable: @NO,
+  };
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    NSMutableDictionary *read = [query mutableCopy];
+    read[(__bridge id)kSecReturnData] = @YES;
+    read[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+    CFTypeRef result = nullptr;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)read, &result);
+    id object = CFBridgingRelease(result);
+    std::string seed;
+    struct Clean { std::string& value; ~Clean() { DeviceTrustIdentity::ClearSecret(value); } } clean{seed};
+    if (status == errSecSuccess && [object isKindOfClass:NSData.class]) {
+      NSData *data = object;
+      seed.assign(static_cast<const char *>(data.bytes), data.length);
+    } else if (status == errSecItemNotFound && ![NSUserDefaults.standardUserDefaults boolForKey:marker]) {
+      seed = DeviceTrustIdentity::GeneratePrivateKey();
+      NSMutableDictionary *item = [query mutableCopy];
+      item[(__bridge id)kSecValueData] = [NSData dataWithBytes:seed.data() length:seed.size()];
+      item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
+      status = SecItemAdd((__bridge CFDictionaryRef)item, nullptr);
+      if (status == errSecDuplicateItem) continue;
+      if (status != errSecSuccess) throw std::runtime_error("Account device signing identity save failed");
+    } else {
+      throw std::runtime_error("Account device signing identity unavailable");
+    }
+    auto identity = std::make_unique<DeviceTrustIdentity>(seed);
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:marker];
+    return identity;
+  }
+  throw std::runtime_error("Account device signing identity unavailable");
+}
+
 void CopyCString(char *destination, size_t capacity,
                  const std::string &source) {
   if (!destination || capacity == 0) return;
@@ -469,6 +512,30 @@ void OnSignalState(MiniRtcSignalStatus status, const char *, size_t, void *user_
   }
 }
 
+int OnAccountSignalExchange(MiniRtcSignalExchangeStage stage, const char *message,
+                            size_t size, char *response, size_t capacity,
+                            void *user_data) {
+  auto *context = static_cast<CallbackContext *>(user_data);
+  CrossDeskRTCBridge *owner = context ? context->owner : nil;
+  if (!owner || !message || size == 0 || size > 1024 * 1024) return -1;
+  if (stage == MiniRtcSignalExchangeStage::IncomingMessage) {
+    auto parsed = nlohmann::json::parse(message, message + size, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) return -1;
+    const auto type = parsed.value("type", "");
+    if (type != "login_challenge" && type != "login") return 0;
+  }
+  id<CrossDeskRTCBridgeDelegate> delegate = owner.delegate;
+  if (![delegate respondsToSelector:@selector(rtcBridge:accountSignalStage:message:)]) return -1;
+  NSString *input = [[NSString alloc] initWithBytes:message length:size encoding:NSUTF8StringEncoding];
+  if (!input) return -1;
+  NSString *output = [delegate rtcBridge:owner accountSignalStage:static_cast<NSInteger>(stage) message:input];
+  if (!output) return 0;
+  NSData *bytes = [output dataUsingEncoding:NSUTF8StringEncoding];
+  if (!bytes || bytes.length == 0 || bytes.length > capacity) return -1;
+  std::memcpy(response, bytes.bytes, bytes.length);
+  return static_cast<int>(bytes.length);
+}
+
 void OnSignalMessage(const char *message, size_t size, void *user_data) {
   auto *context = static_cast<CallbackContext *>(user_data);
   CrossDeskRTCBridge *owner = context ? context->owner : nil;
@@ -532,6 +599,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   params.on_receive_data_buffer = OnDataBuffer;
   params.on_receive_video_frame = OnVideoFrame;
   params.on_signal_status = OnSignalState;
+  params.on_signal_exchange = OnAccountSignalExchange;
   params.on_signal_message = OnSignalMessage;
   params.on_connection_status = OnConnectionState;
   params.on_net_status_report = OnNetworkStats;
@@ -595,10 +663,50 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   } catch (const std::exception&) { return nil; }
 }
 
++ (nullable NSString *)signAccountTranscript:(NSString *)transcript {
+  try {
+    auto trust = LoadDeviceTrustIdentity();
+    const auto signature = trust->Sign(std::string_view(transcript.UTF8String ?: "",
+        [transcript lengthOfBytesUsingEncoding:NSUTF8StringEncoding]));
+    return [NSString stringWithUTF8String:signature.c_str()];
+  } catch (const std::exception&) { return nil; }
+}
+
++ (nullable NSDictionary<NSString *, NSString *> *)accountDeviceTrustInfoForAccountID:(NSString *)accountID {
+  try {
+    auto trust = LoadAccountDeviceTrustIdentity(accountID);
+    auto pairing = trust->PairingInfo("", "CrossDesk iOS");
+    return @{ @"pairing": [NSString stringWithUTF8String:pairing.c_str()],
+              @"fingerprint": [NSString stringWithUTF8String:trust->Fingerprint().c_str()] };
+  } catch (const std::exception&) { return nil; }
+}
+
++ (nullable NSString *)signAccountTranscript:(NSString *)transcript accountID:(NSString *)accountID {
+  try {
+    auto trust = LoadAccountDeviceTrustIdentity(accountID);
+    const auto signature = trust->Sign(std::string_view(transcript.UTF8String ?: "",
+        [transcript lengthOfBytesUsingEncoding:NSUTF8StringEncoding]));
+    return [NSString stringWithUTF8String:signature.c_str()];
+  } catch (const std::exception&) { return nil; }
+}
+
 + (nullable NSString *)availableUpdateForAppVersion:(NSString *)appVersion
                                        releaseJSON:(NSData *)releaseJSON {
-  const auto latest = crossdesk::ParseVersionInfoJSON(std::string_view(
-      static_cast<const char *>(releaseJSON.bytes), releaseJSON.length));
+  const auto release = nlohmann::json::parse(
+      static_cast<const char *>(releaseJSON.bytes),
+      static_cast<const char *>(releaseJSON.bytes) + releaseJSON.length, nullptr, false);
+  if (release.is_discarded() || release.value("draft", true) ||
+      release.value("prerelease", true)) return nil;
+  std::string tag = release.value("tag_name", "");
+  if (tag.rfind("ios-", 0) == 0 || tag.rfind("android-", 0) == 0) {
+    tag.erase(0, tag.find('-') + 1);
+  }
+  if (!tag.empty() && (tag.front() == 'v' || tag.front() == 'V')) tag.erase(tag.begin());
+  const auto published_at = release.value("published_at", "");
+  const auto version_info = nlohmann::json{
+      {"version", tag},
+      {"releaseDate", published_at.size() >= 10 ? published_at.substr(0, 10) : ""}};
+  const auto latest = crossdesk::ParseVersionInfoJSON(version_info.dump());
   if (!latest) return nil;
   const auto update = crossdesk::AvailableAppUpdate(appVersion.UTF8String ?: "",
                                                    *latest);

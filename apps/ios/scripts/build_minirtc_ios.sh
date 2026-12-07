@@ -107,6 +107,7 @@ if ! /usr/bin/env -i HOME="${HOME}" PATH="${XMAKE_HOST_PATH}" \
   print -u2 "Host Python 3 with pip, setuptools and wheel is required. Install them in the Python environment on PATH before building."
   exit 69
 fi
+HOST_PYTHON="$(PATH="${XMAKE_HOST_PATH}" python3 -B -c 'import sys; print(sys.executable)')"
 run_xmake() {
   # Match desktop repository selection: use Xmake defaults unless explicitly
   # overridden by the caller. Only compiled iOS packages use a separate cache.
@@ -138,6 +139,7 @@ run_xmake() {
     NO_COLOR="${NO_COLOR:-}" \
     DEVELOPER_DIR="${XMAKE_DEVELOPER_DIR}" \
     XMAKE_PKG_INSTALLDIR="${XMAKE_PKG_INSTALLDIR}" \
+    CROSSDESK_HOST_PYTHON="${HOST_PYTHON}" \
     CROSSDESK_SOURCE_DIR="${REPO_DIR}" \
     "${xmake_env[@]}" \
     "${XMAKE_BIN}" "$@"
@@ -208,6 +210,18 @@ configure_xmake() {
   configure_xmake "${WIRE_WORK_DIR}" "${WIRE_BUILD_DIR}" \
     --CROSSDESK_BUILD_DESKTOP=false --CROSSDESK_BUILD_CLI=false
 )
+
+# The bridge compiles a shared capability verifier that uses the same
+# nlohmann/json dependency as the native target. Publish its resolved include
+# directory through the stable Xcode build output path.
+JSON_HEADER="$(find "${XMAKE_PKG_INSTALLDIR}/n/nlohmann_json" \
+  -path '*/include/nlohmann/json.hpp' -print -quit 2>/dev/null || true)"
+if [[ -z "${JSON_HEADER}" ]]; then
+  print -u2 "Xmake did not install the nlohmann/json headers required by the iOS bridge."
+  exit 66
+fi
+mkdir -p "${OUTPUT_DIR}/include"
+ln -sfn "${JSON_HEADER%/json.hpp}" "${OUTPUT_DIR}/include/nlohmann"
 
 # CI can persist the installed packages before compiling either archive.
 if [[ "${CONFIGURE_ONLY}" == true ]]; then

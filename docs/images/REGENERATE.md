@@ -1,8 +1,8 @@
 # 更新文档配图
 
-## 官网首页
+## Demo 截图素材
 
-用空白浏览器配置分别打开中英文官网，将窗口设为 1280 × 720 个逻辑像素。等首屏设备图加载完成，收起浏览器浮层，再截取带标签页和地址栏的完整窗口。中文版保存为 `fixtures/website.png`，英文版保存为 `fixtures/website-en.png`。[中文官网](https://www.crossdesk.cn/) · [English website](https://www.crossdesk.cn/en/)
+使用仓库内 `fixtures/website.png` 和 `fixtures/website-en.png` 作为演示素材。
 
 Office PC 在近期设备和 DeskHub 中使用官网首页，会话画面设置也使用它作为背景。更新素材后，重新生成下方的桌面截图以同步这些画面。
 

@@ -34,10 +34,11 @@ final class HomeLayout extends ScrollView {
         panelHeight=Math.max(ui.dp(wide?360:440),MeasureSpec.getSize(heightSpec));
         if(panels.getChildCount()==2){
             View connection=panels.getChildAt(0),recent=panels.getChildAt(1);
+            boolean emptyRecent=Boolean.TRUE.equals(recent.getTag());
             LinearLayout.LayoutParams first=(LinearLayout.LayoutParams)connection.getLayoutParams();
             first.width=wide?ui.dp(360):-1;first.height=-2;first.weight=0;first.gravity=Gravity.TOP;
             LinearLayout.LayoutParams second=(LinearLayout.LayoutParams)recent.getLayoutParams();
-            second.width=wide?0:-1;second.height=wide?-1:0;second.weight=1;
+            second.width=wide?0:-1;second.height=wide?-1:emptyRecent?-2:0;second.weight=wide||!emptyRecent?1:0;
             second.topMargin=wide?0:ui.dp(20);second.setMarginStart(wide?ui.dp(24):0);
             second.resolveLayoutDirection(panels.getLayoutDirection());
         }

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { Writable } from "node:stream";
 import { Failure, type Data, type VideoOptions } from "./common.js";
 
-export const NATIVE_VERSION = "0.2.0";
+export const NATIVE_VERSION = "0.2.1";
 const run = promisify(execFile);
 const require = createRequire(import.meta.url);
 function nativeEnvironment(): NodeJS.ProcessEnv {
@@ -78,7 +78,8 @@ export async function nativeBinary(override?: string): Promise<string> {
       env: nativeEnvironment(),
     });
     const doctor = JSON.parse(stdout);
-    if (doctor.automation_protocol !== "crossdesk-automation/1" ||
+    if (doctor.account_signal_protocol !== "account-assertion/1" ||
+        doctor.automation_protocol !== "crossdesk-automation/1" ||
         doctor.automation_terminal_protocol !== "ansi/1" ||
         doctor.automation_video_transport !== "loopback-websocket/1" ||
         !["h264-annexb/1", "nv12/1"].every((p) => doctor.automation_video_protocols?.includes(p)) ||
@@ -118,6 +119,8 @@ export class NativeClient {
         "--stdio",
         "--password-fd",
         "3",
+        "--account-auth-fd",
+        "4",
         "--video-ws",
         "--server",
         server,
@@ -127,7 +130,7 @@ export class NativeClient {
         logs,
       ],
       {
-        stdio: ["pipe", "pipe", "ignore", "pipe"],
+        stdio: ["pipe", "pipe", "ignore", "pipe", "pipe"],
         shell: false,
         windowsHide: true,
         env: nativeEnvironment(),
@@ -147,6 +150,7 @@ export class NativeClient {
     password: string,
     mode: string,
     display: number,
+    accountAuth?: Data,
     signal?: AbortSignal,
   ): Promise<Data> {
     if (Buffer.byteLength(password) > 256 || /[\0\r\n]/.test(password))
@@ -167,6 +171,16 @@ export class NativeClient {
         !hello.video_protocols?.includes(this.videoOptions.decode_path === "minirtc" ? "nv12/1" : "h264-annexb/1") ||
         !hello.video_decoders?.includes(this.videoOptions.decoder))
       throw new Failure("NATIVE_PROTOCOL_MISMATCH");
+    if (!accountAuth || typeof accountAuth.assertion !== "string" ||
+        typeof accountAuth.installation_id !== "string" ||
+        typeof accountAuth.public_key !== "string" ||
+        typeof accountAuth.private_key !== "string")
+      throw new Failure("ACCOUNT_LOGIN_REQUIRED");
+    const authSecret = Buffer.from(JSON.stringify(accountAuth) + "\n");
+    accountAuth.private_key = "";
+    accountAuth.assertion = "";
+    accountAuth = {};
+    (this.child.stdio[4] as Writable).end(authSecret, () => authSecret.fill(0));
     const secret = Buffer.from(password + "\n");
     password = "";
     (this.child.stdio[3] as Writable).end(secret, () => secret.fill(0));

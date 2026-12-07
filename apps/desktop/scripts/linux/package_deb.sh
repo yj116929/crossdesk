@@ -16,7 +16,7 @@ EXTRA_RECOMMENDATION="${4:-}"
 
 PKG_NAME="crossdesk"
 VIRTUAL_PACKAGE_NAME="crossdesk-virtual-desktop-xfce"
-APP_NAME="CrossDesk"
+APP_NAME="PerchDesk"
 MAINTAINER="Junkun Di <junkun.di@hotmail.com>"
 DESCRIPTION="A simple cross-platform remote desktop client."
 ALSA_RUNTIME_DEP="libasound2 | libasound2t64"

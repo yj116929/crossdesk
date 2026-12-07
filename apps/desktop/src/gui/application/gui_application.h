@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -62,6 +63,13 @@ private:
   bool MinimizeMainWindowToTray();
   void BindMainCallbacks(bool gallery_window = false);
   void BindTrustedDeviceCallbacks(bool gallery_window = false);
+  void BindAccountWindowCallbacks();
+  void UpdateAccountWindowStrings();
+  void SyncAccountWindow();
+  void ShowAccountWindow();
+  void StartAccountAction(std::function<AccountOperationResult()> action);
+  void PollAccountAction();
+  void SyncAccountCredentialWithHost();
   void BindStreamCallbacks(StreamView& view);
   void Tick();
   void UpdateTickInterval();
@@ -171,6 +179,24 @@ private:
   bool OpenUrl(const std::string &url);
 
   std::unique_ptr<SlintUi> ui_;
+  std::future<AccountOperationResult> account_action_;
+  bool account_credentials_sync_pending_ = false;
+  bool account_credentials_clear_pending_ = false;
+  bool account_had_persistent_credential_ = false;
+  std::string pending_host_account_url_;
+  std::string pending_host_account_token_;
+  std::string pending_host_account_id_;
+  uint64_t pending_host_account_generation_ = 0;
+  uint64_t account_credentials_generation_ = 0;
+  bool pending_host_account_revoked_ = false;
+  uint64_t pending_host_account_clear_ack_generation_ = 0;
+  std::string last_host_synced_refresh_token_;
+  std::string last_account_linked_host_id_;
+  std::string last_account_linked_owner_id_;
+  std::string pending_account_link_host_id_;
+  std::string account_action_previous_id_;
+  std::chrono::steady_clock::time_point next_account_sync_{};
+  std::chrono::steady_clock::time_point next_account_refresh_check_{};
   std::unique_ptr<UpdateChecker> update_checker_;
 #if CROSSDESK_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;

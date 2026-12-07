@@ -176,7 +176,7 @@ RawTerminal::~RawTerminal() {
   tcflush(state_->fd, TCIFLUSH);
   fcntl(state_->fd, F_SETFL, state_->flags);
 }
-std::string Password() {
+std::string Password(bool allow_empty) {
   int fd = open("/dev/tty", O_RDWR | O_NOCTTY);
   if (fd < 0)
     throw std::runtime_error("password requires an interactive TTY");
@@ -199,8 +199,10 @@ std::string Password() {
   if (tcsetattr(fd, TCSAFLUSH, &mode))
     throw std::runtime_error("cannot disable password echo");
   restore.active = true;
-  const char prompt[] = "Remote password: ";
-  write(fd, prompt, sizeof(prompt) - 1);
+  const char* prompt = allow_empty
+      ? "Remote password (leave empty for a device bound to your account): "
+      : "Remote password: ";
+  write(fd, prompt, strlen(prompt));
   std::string result;
   while (!interrupted) {
     if (!WaitReadable(fd, 100))
@@ -211,8 +213,14 @@ std::string Password() {
       continue;
     if (n <= 0 || result.size() > 256)
       break;
-    if (c == '\n' || c == '\r')
+    if (c == '\n' || c == '\r') {
+      if (result.empty() && !allow_empty) {
+        const char retry[] = "\nPassword is required.\nRemote password: ";
+        write(fd, retry, sizeof(retry) - 1);
+        continue;
+      }
       return result;
+    }
     result += c;
   }
   throw std::runtime_error("password entry cancelled or too long");

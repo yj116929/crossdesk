@@ -84,10 +84,10 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 ### Connect from a browser
 
 1. Keep CrossDesk running and connected to the server on the host computer.
-2. Open the [Web Client](https://web.crossdesk.cn/), enter the **Remote Device ID** and **Password**, and click **Connect**.
+2. Deploy the [Web Client source](https://github.com/yj116929/crossdesk-web-client) with your self-hosted signaling and service-info endpoints, then enter the **Remote Device ID** and **Password** in your deployed page.
 3. Use the page's display, mouse-mode, and keyboard controls during the session. Phone and tablet browsers can also connect.
 
-For self-hosting, connect both sides to the same service. Browser deployment is documented in [CrossDesk Web Client](https://github.com/kunkundi/crossdesk-web-client).
+For self-hosting, connect both sides to the same service. Browser deployment is documented in [CrossDesk Web Client](https://github.com/yj116929/crossdesk-web-client).
 
 <p align="center">
   <img src="images/web-client.png" width="800" alt="Web client connection page (Chinese)" />
@@ -305,7 +305,7 @@ The native iOS, Android and HarmonyOS controllers offer these input modes in the
 
 Install the native controller on your iPhone or iPad to access a remote computer. It cannot share the iPhone or iPad as a remotely controlled desktop.
 
-1. Install from the [App Store](https://apps.apple.com/app/id6828859211), checking the listing for OS requirements. Alternatively, follow the [iOS guide](../apps/ios/README.md) to build and sign with Xcode; current source targets iOS 16+.
+1. Follow the [iOS guide](../apps/ios/README.md) to build and sign with Xcode; current source targets iOS 16+.
 2. Enter a remote ID on the home screen, connect, and enter its password. Successful connections become available in the recent devices list.
 3. When the video appears, aim and click with the virtual mouse, or hide it to use relative or absolute mouse gestures. See [touch controls](#mobile-input).
 4. Tap the floating icon to expand the menu, then switch displays, open the keyboard, toggle audio, or send files. Received files are stored in `Documents/Received` and can be exported using the share button beside the transfer status.
@@ -318,7 +318,7 @@ In mouse mode, pinch to zoom the local view and use two fingers to pan it. After
 
 ## Native Android controller
 
-The Android client supports Android 8.0+ arm64 phones and tablets. Install the signed APK from the [website](https://www.crossdesk.cn/) or [GitHub Releases](https://github.com/kunkundi/crossdesk/releases). See the [Android build guide](../apps/android/README.md) (Chinese) to build it yourself.
+The Android client supports Android 8.0+ arm64 phones and tablets. Install the signed APK from [PerchDesk GitHub Releases](https://github.com/yj116929/crossdesk/releases). See the [Android build guide](../apps/android/README.md) (Chinese) to build it yourself.
 
 1. Run CrossDesk on the computer. Enter its device ID on the phone, connect, and enter its password.
 2. Choose relative mouse (trackpad) or absolute positioning in Settings. Use long-press for right-click, two fingers to scroll, and pinch to zoom. External keyboards and mice are supported.
@@ -348,7 +348,7 @@ These are development builds. Follow the [HarmonyOS build guide](../apps/harmony
 
 Windows selects the screen capture method automatically. When no monitor is attached, CrossDesk tries to prepare a virtual display. See the [Windows headless troubleshooting entry](FAQ.md#english) if resolution or frame rate is limited.
 
-**CrossDesk Service** (`CrossDeskService`) reports protected desktop states and forwards `Ctrl+Alt+Del`, keyboard, and mouse input on lock screens, sign-in screens, credential prompts, and secure desktops.
+**PerchDesk Service** (`CrossDeskService`) reports protected desktop states and forwards `Ctrl+Alt+Del`, keyboard, and mouse input on lock screens, sign-in screens, credential prompts, and secure desktops.
 
 The installer registers an on-demand service by default. CrossDesk tries to start it on launch. Unless unattended mode is enabled, the service exits when no local CrossDesk client is running. Portable builds offer service installation in the prompt or **Settings → Lock Screen Service**, with administrator privileges.
 
@@ -362,10 +362,10 @@ If Auto Start was enabled in the old version, the upgrade configures unattended 
 
 Launching a newly compiled client only tries to start the registered service. It does not change the service executable path or restart an older running service. If the computer keyboard works but the system IME fails in both Notepad and the lock screen, and the log contains `Secure desktop text injection failed: error=unknown_command`, update the service binaries and registration first.
 
-Open an **administrator PowerShell** in the complete new build directory containing `CrossDesk.exe`, `crossdesk_service.exe` and `crossdesk_session_helper.exe`, then run:
+Open an **administrator PowerShell** in the complete new build directory containing `PerchDesk.exe`, `crossdesk_service.exe` and `crossdesk_session_helper.exe`, then run:
 
 ```powershell
-$crossdeskExe = (Resolve-Path .\CrossDesk.exe).Path;
+$crossdeskExe = (Resolve-Path .\PerchDesk.exe).Path;
 foreach ($serviceAction in '--service-stop', '--service-install', '--service-start') {
     $serviceProcess = Start-Process -FilePath $crossdeskExe -ArgumentList $serviceAction -Wait -PassThru;
     if ($serviceProcess.ExitCode -ne 0) {
@@ -381,9 +381,9 @@ Remote control may briefly disconnect while the service restarts. Reconnect and 
 Enable **Settings → Auto Start** and save to use the main window's device ID and password before and after sign-in. The same feature can be enabled from an **administrator PowerShell** in the complete installation directory. Close the ordinary client before first enabling it through the CLI, or use the running client's settings switch:
 
 ```powershell
-.\CrossDesk.exe --unattended-enable
+.\PerchDesk.exe --unattended-enable
 # Show the shared device ID, password, online state, and current hosting mode
-.\CrossDesk.exe --unattended-status
+.\PerchDesk.exe --unattended-status
 ```
 
 Connect using the existing `device_id` and `password`. Password changes, device identity keys, and trusted-device records are shared between hosting modes. Re-enabling reuses this identity instead of creating a new ID. Self-hosted server root certificates must be trusted in the Local Computer certificate store.
@@ -398,7 +398,7 @@ Without a physical monitor, the unattended host attempts to prepare a virtual di
 
 ```powershell
 # Stop the unattended host and restore on-demand service startup
-.\CrossDesk.exe --unattended-disable
+.\PerchDesk.exe --unattended-disable
 ```
 
 Turning off **Auto Start** disables unattended mode; CLI enable/disable operations are also reflected in the switch. Disabling or uninstalling the service alone retains the machine identity. When uninstalling the application, choose whether to delete the machine device ID, saved password and trusted devices. A silent uninstall keeps the machine identity by default.
@@ -408,16 +408,16 @@ If your self-hosted server rejects the saved device ID, select **Reconnect** in 
 <details>
 <summary>Manual deployment and service commands</summary>
 
-Keep the complete installation directory. For manual deployment, place `CrossDesk.exe`, `crossdesk_service.exe`, `crossdesk_session_helper.exe`, and all `.dll` files from the same build together. Open an administrator PowerShell in that directory and run the commands you need:
+Keep the complete installation directory. For manual deployment, place `PerchDesk.exe`, `crossdesk_service.exe`, `crossdesk_session_helper.exe`, and all `.dll` files from the same build together. Open an administrator PowerShell in that directory and run the commands you need:
 
 ```powershell
-.\CrossDesk.exe --service-install
-.\CrossDesk.exe --service-start
-.\CrossDesk.exe --service-status
-.\CrossDesk.exe --service-ping
+.\PerchDesk.exe --service-install
+.\PerchDesk.exe --service-start
+.\PerchDesk.exe --service-status
+.\PerchDesk.exe --service-ping
 # Stop or uninstall the service
-.\CrossDesk.exe --service-stop
-.\CrossDesk.exe --service-uninstall
+.\PerchDesk.exe --service-stop
+.\PerchDesk.exe --service-uninstall
 ```
 
 </details>
@@ -431,8 +431,8 @@ If **Remote Windows service unavailable** appears, check installation and servic
 Host your own signaling and TURN services, then enter their connection details under **☰ → Settings → General → Self-Hosted Config**. Enable the same server configuration on both the controller and host.
 
 - [Self-hosting guide](SELF_HOSTING_EN.md): current Compose deployment, client settings, certificate trust, and troubleshooting.
-- [CrossDesk Server](https://github.com/kunkundi/crossdesk-server): server source and release configuration.
-- [CrossDesk Web Client](https://github.com/kunkundi/crossdesk-web-client): browser source and deployment instructions.
+- [CrossDesk Server](https://github.com/yj116929/crossdesk-server): server source and release configuration.
+- [CrossDesk Web Client](https://github.com/yj116929/crossdesk-web-client): browser source and deployment instructions.
 
 <p align="center">
   <img src="images/desktop-self-hosted-en.png" width="720" alt="Self-hosted server settings" />

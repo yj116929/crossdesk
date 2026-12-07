@@ -22,7 +22,8 @@
 namespace crossdesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
+constexpr const char* kDownloadOrigin =
+    "https://github.com/yj116929/crossdesk/releases/download";
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -100,7 +101,8 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
     throw std::runtime_error("Update platform/version does not match this installation");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
       artifact.filename != ExpectedFilename(platform, artifact.version) ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      artifact.url != std::string(kDownloadOrigin) + "/v" + artifact.version +
+                          "/" + artifact.filename)
     throw std::runtime_error("Invalid update package metadata");
   Unhex(artifact.sha256, 32);
   return artifact;
@@ -143,11 +145,11 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
   try {
     const auto download = nlohmann::json::parse(manifest).at("downloads").at(platform);
     const auto filename = ExpectedFilename(platform, version);
-    const auto url = std::string(kDownloadOrigin) + "/" + filename;
+    const auto url = std::string(kDownloadOrigin) + "/v" + version + "/" + filename;
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
-  return "https://crossdesk.cn";
+  return "https://github.com/yj116929/crossdesk/releases";
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {
@@ -186,12 +188,12 @@ void VerifyPackage(const fs::path& file, const Artifact& artifact) {
 
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
                      std::atomic<int>& progress, const std::atomic<bool>& cancel) {
-  httplib::Client client(kDownloadOrigin);
+  httplib::Client client("https://github.com");
   client.set_connection_timeout(10);
   client.set_read_timeout(30);
   client.set_write_timeout(10);
   client.set_max_timeout(30 * 60 * 1000);
-  client.set_follow_location(false);
+  client.set_follow_location(true);
 #if defined(__linux__)
   for (const char* bundle : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"}) {
     if (fs::exists(bundle)) { client.set_ca_cert_path(bundle); break; }
@@ -200,7 +202,9 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   std::ofstream file(destination, std::ios::binary | std::ios::trunc);
   if (!file) throw std::runtime_error("Cannot create update download");
   std::uint64_t received = 0;
-  const auto response = client.Get(("/" + artifact.filename).c_str(),
+  const auto download_path = "/yj116929/crossdesk/releases/download/v" +
+                             artifact.version + "/" + artifact.filename;
+  const auto response = client.Get(download_path.c_str(),
       [&](const httplib::Response& headers) {
         return headers.status == 200 && !cancel.load();
       },

@@ -1,6 +1,8 @@
-CrossDesk 开源软件权利说明 / Open-source software rights
+PerchDesk 开源软件权利说明 / Open-source software rights
 
-CrossDesk 按 GNU GPL 第 3 版发布，MiniRTC 按 GNU LGPL 第 3 版发布。
+PerchDesk 是基于 CrossDesk 修改并独立维护的版本。PerchDesk 名称及本分支声明于 2026-12-03 添加。原有版权声明及第三方组件声明仍适用于相应作品；本说明不转让版权。源码许可证不授予商标权，图像及其他视觉素材可能适用单独的版权或许可条款。本分支不表示获得上游项目背书。
+
+PerchDesk 主应用源码遵循 GPL-3.0-only，MiniRTC 遵循 LGPL-3.0-only。
 其他组件适用各自列明的许可证。使用、复制、修改及再分发这些组件的权利，
 以相应许可证为准；本应用的普通使用条款不限制开源许可证授予你的权利。
 许可证中的保证、责任限制及其他条件仍然适用。
@@ -10,8 +12,15 @@ CrossDesk 按 GNU GPL 第 3 版发布，MiniRTC 按 GNU LGPL 第 3 版发布。
 在自己的 Android 设备上运行修改版时，可以使用自己的 Android 签名密钥，
 并按构建文档生成和安装 APK。
 
-CrossDesk is distributed under GNU GPL version 3; MiniRTC is distributed
-under GNU LGPL version 3. Other components are governed by their listed
+PerchDesk is a modified, independently maintained version of CrossDesk.
+Its rebrand and fork notice were added on 2026-12-03. Existing copyright
+notices and third-party component notices remain applicable to their works.
+This notice transfers no copyright. The source license grants no trademark
+rights, and visual assets may have separate copyright or license terms.
+The fork does not imply upstream endorsement.
+
+PerchDesk's main application source is licensed under GPL-3.0-only; MiniRTC
+is licensed under LGPL-3.0-only. Other components are governed by their listed
 licenses. Your rights to use, copy, modify and redistribute those components
 are governed by the applicable licenses. The application's ordinary terms
 of use do not restrict rights granted by those open-source licenses.

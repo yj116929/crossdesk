@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import {
   mkdir,
   readFile,
@@ -40,11 +41,14 @@ const deviceSchema = z.strictObject({
 });
 export type Device = z.infer<typeof deviceSchema>;
 const configSchema = z.strictObject({
-  version: z.literal(1),
+  version: z.literal(2),
+  account_api_url: z.string().max(2048).default("").refine((value) => !value || /^https:\/\//i.test(value)),
   panel: panel.default("auto"),
   video: videoOptions.prefault({}),
-  server: host.default("api.crossdesk.cn"),
-  port: z.int().min(1).max(65535).default(9099),
+  server: z.string().max(253).regex(/^[a-zA-Z0-9.:-]*$/)
+    .refine((value) => value === "" ||
+      value.toLowerCase().replace(/\.+$/, "") !== "api.crossdesk.cn").default(""),
+  port: z.int().min(0).max(65535).default(0),
   devices: z.array(deviceSchema).max(256),
 });
 export type Config = z.infer<typeof configSchema>;
@@ -62,12 +66,75 @@ export class DeviceStore {
     if (process.platform !== "win32") await chmod(this.directory, 0o700);
     await mkdir(join(this.directory, "logs"), { recursive: true, mode: 0o700 });
   }
+  async accountApiUrl(): Promise<string> { return (await this.config()).account_api_url; }
+  async setAccountApiUrl(value: string): Promise<void> {
+    const url = value.trim().replace(/\/+$/, "");
+    if (url && !/^https:\/\//i.test(url)) throw new Failure("ACCOUNT_SERVICE_URL_INVALID");
+    const release = await this.lock("config");
+    try {
+      const config = await this.config();
+      config.account_api_url = url;
+      parse(configSchema, config);
+      const temporary = `${this.file}.${token()}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify(config, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+        if (process.platform !== "win32") await chmod(temporary, 0o600);
+        await rename(temporary, this.file);
+      } finally { await unlink(temporary).catch(() => {}); }
+    } finally { await release(); }
+  }
+  private async accountEntry(serviceUrl: string) {
+    try {
+      const { AsyncEntry } = await import("@napi-rs/keyring");
+      const account = createHash("sha256").update(`${this.directory}\n${serviceUrl}`).digest("hex");
+      return new AsyncEntry("crossdesk-mcp-account", account, { linux: { store: "secret-service" } });
+    } catch { throw new Failure("CREDENTIAL_STORE_UNAVAILABLE"); }
+  }
+  async accountRefreshToken(serviceUrl: string): Promise<string | null> {
+    try { return await (await this.accountEntry(serviceUrl)).getPassword(); }
+    catch { throw new Failure("CREDENTIAL_STORE_UNAVAILABLE"); }
+  }
+  async saveAccountRefreshToken(serviceUrl: string, value: string | null): Promise<void> {
+    try {
+      const entry = await this.accountEntry(serviceUrl);
+      if (value) await entry.setPassword(value);
+      else await entry.deletePassword();
+    } catch { throw new Failure("CREDENTIAL_STORE_UNAVAILABLE"); }
+  }
+  private async accountSecretEntry(serviceUrl: string, accountId: string, keyName: string) {
+    try {
+      const { AsyncEntry } = await import("@napi-rs/keyring");
+      const account = createHash("sha256").update(`${this.directory}\n${serviceUrl}\n${accountId}\n${keyName}`).digest("hex");
+      return new AsyncEntry("crossdesk-mcp-account", account, { linux: { store: "secret-service" } });
+    } catch { throw new Failure("CREDENTIAL_STORE_UNAVAILABLE"); }
+  }
+  async accountInstallationKey(serviceUrl: string, accountId: string) {
+    const entry = await this.accountSecretEntry(serviceUrl, accountId, "installation-ed25519-v1");
+    const stored = await entry.getPassword();
+    if (stored) {
+      const pair = JSON.parse(stored) as { privateKey: string; publicKey: string };
+      if (pair.privateKey && /^[0-9a-f]{64}$/.test(pair.publicKey)) return pair;
+      throw new Failure("ACCOUNT_INSTALLATION_KEY_INVALID");
+    }
+    const pair = generateKeyPairSync("ed25519");
+    const privateKey = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+    const publicDer = pair.publicKey.export({ format: "der", type: "spki" });
+    const value = { privateKey, publicKey: publicDer.subarray(publicDer.length - 32).toString("hex") };
+    await entry.setPassword(JSON.stringify(value));
+    return value;
+  }
+  async removeAccountInstallationKey(serviceUrl: string, accountId: string): Promise<void> {
+    const entry = await this.accountSecretEntry(serviceUrl, accountId, "installation-ed25519-v1");
+    try { await entry.deletePassword(); } catch { /* A missing key is already removed. */ }
+  }
   async config(): Promise<Config> {
     try {
-      return parse(configSchema, JSON.parse(await readFile(this.file, "utf8")));
+      const stored = JSON.parse(await readFile(this.file, "utf8"));
+      if (stored?.version !== 2) return configSchema.parse({ version: 2, devices: [] });
+      return parse(configSchema, stored);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT")
-        return configSchema.parse({ version: 1, devices: [] });
+        return configSchema.parse({ version: 2, devices: [] });
       throw new Failure("CONFIG_INVALID");
     }
   }

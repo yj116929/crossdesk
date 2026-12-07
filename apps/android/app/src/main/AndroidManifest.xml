@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application android:name=".CrossDeskApplication" android:localeConfig="@xml/locales_config"
-        android:theme="@style/AppTheme" android:label="CrossDesk"
+        android:theme="@style/AppTheme" android:label="PerchDesk"
         android:icon="@mipmap/ic_launcher" android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

@@ -51,6 +51,12 @@ public class PrivacyConsentTest {
         if(view instanceof ViewGroup){ViewGroup parent=(ViewGroup)view;for(int i=0;i<parent.getChildCount();i++){TextView found=findText(parent.getChildAt(i),text);if(found!=null)return found;}}
         return null;
     }
+    private static View findDescription(View view,String description){
+        CharSequence actual=view.getContentDescription();
+        if(actual!=null&&description.contentEquals(actual))return view;
+        if(view instanceof ViewGroup){ViewGroup parent=(ViewGroup)view;for(int i=0;i<parent.getChildCount();i++){View found=findDescription(parent.getChildAt(i),description);if(found!=null)return found;}}
+        return null;
+    }
     private static TextView action(Dialog dialog,String text){
         String label=L10n.tr(text);
         TextView view=findText(dialog.getWindow().getDecorView(),label);assertNotNull(label,view);return view;
@@ -75,6 +81,8 @@ public class PrivacyConsentTest {
                 assertTrue(dialog.isShowing());assertFalse(preferences.getBoolean("networkConsent",false));
                 assertNull(field(activity,"signaling"));
                 decline(activity);assertFalse(dialog.isShowing());assertNull(field(activity,"signaling"));
+                View remoteTab=findDescription(activity.getWindow().getDecorView(),L10n.tr("远程协助"));
+                assertNotNull(remoteTab);remoteTab.performClick();
                 assertNotNull(findText(activity.getWindow().getDecorView(),L10n.tr("等待隐私授权")));
             });
             scenario.onActivity(activity->assertNull(field(activity,"privacyDialog")));
@@ -104,9 +112,9 @@ public class PrivacyConsentTest {
             scenario.onActivity(activity->{Dialog next=notice(activity);assertNotSame(original[0],next);assertFalse(action(next,"同意并继续").isEnabled());assertNull(field(activity,"signaling"));});
         }
     }
-    @Test public void agreementPersistsAndStopsAutomaticPrompts(){
+    @Test public void agreementPersistsAndWaitsForAccountSignIn(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-            scenario.onActivity(activity->{Dialog dialog=notice(activity);agree(activity);assertTrue(preferences.getBoolean("networkConsent",false));assertFalse(dialog.isShowing());assertNotNull(field(activity,"signaling"));});
+            scenario.onActivity(activity->{Dialog dialog=notice(activity);agree(activity);assertTrue(preferences.getBoolean("networkConsent",false));assertFalse(dialog.isShowing());assertNull(field(activity,"signaling"));});
             scenario.onActivity(activity->assertNull(field(activity,"privacyDialog")));
             scenario.moveToState(Lifecycle.State.CREATED).moveToState(Lifecycle.State.RESUMED);
             scenario.onActivity(activity->assertNull(field(activity,"privacyDialog")));

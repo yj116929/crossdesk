@@ -195,6 +195,46 @@ function setup_targets()
             "apps/desktop/src/gui/runtime")
         add_files("apps/desktop/tests/cursor_position_test.cpp")
 
+    target("account_session_test")
+        set_kind("binary")
+        set_languages("c++20")
+        set_default(false)
+        add_packages("cpp-httplib", "openssl3", "nlohmann_json")
+        add_includedirs("apps/desktop/src", "apps/desktop/src/gui",
+            "apps/desktop/src/log", "apps/desktop/src/common",
+            "apps/desktop/src/gui/runtime", "deps/submodules/minirtc/src/api")
+        add_files("apps/desktop/tests/account_session_test.cpp",
+            "apps/desktop/src/gui/runtime/account_session.cpp",
+            "apps/desktop/src/gui/runtime/account_credential_store.cpp")
+        if is_os("windows") then
+            add_syslinks("Advapi32", "Ws2_32")
+        elseif is_os("macosx") then
+            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
+            add_frameworks("Security", "CoreFoundation")
+        end
+
+    target("device_login_test")
+        set_kind("binary")
+        set_languages("c++20")
+        set_default(false)
+        add_deps("rd_log")
+        add_packages("nlohmann_json", "openssl3")
+        add_defines("FMT_CONSTEVAL=")
+        add_includedirs("apps/desktop/src", "apps/desktop/src/log",
+            "apps/desktop/src/gui", "apps/desktop/src/gui/runtime",
+            "apps/desktop/src/common", "deps/submodules/minirtc/src/api")
+        add_files("apps/desktop/tests/device_login_test.cpp",
+            "apps/desktop/src/gui/runtime/device_login.cpp")
+
+    if is_os("macosx") then
+        target("macos_ice_context_test")
+            set_kind("binary")
+            set_default(false)
+            add_deps("ice")
+            add_packages("libnice")
+            add_files("apps/desktop/tests/macos_ice_context_test.cpp")
+    end
+
     target("single_instance")
         set_kind("object")
         add_includedirs("apps/desktop/src", {public = true})
@@ -713,7 +753,7 @@ function setup_targets()
         -- version and use fmt's supported runtime-parser fallback here.
         add_defines("FMT_CONSTEVAL=")
         add_packages("slint", {public = true})
-        add_packages("libyuv", "tinyfiledialogs", "openssl3", "libsdl3", "nlohmann_json", "asio", "websocketpp")
+        add_packages("libyuv", "tinyfiledialogs", "openssl3", "libsdl3", "nlohmann_json", "asio", "websocketpp", "cpp-httplib")
         add_defines("ASIO_STANDALONE")
         add_files("apps/desktop/src/network/lan/*.cpp")
         if not is_config("CROSSDESK_PORTABLE", true) then
@@ -785,6 +825,7 @@ function setup_targets()
                 "apps/desktop/src/platform/macos/gui/video_frame_scheduler.mm",
                 "apps/desktop/src/platform/macos/gui/video_renderer_factory_metal.mm")
             add_frameworks("Security", "UniformTypeIdentifiers", {public = true})
+            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
             add_includedirs("apps/desktop/src/platform/macos/gui",
                 "apps/desktop/src/platform/macos/gui/tray")
         elseif is_os("linux") then

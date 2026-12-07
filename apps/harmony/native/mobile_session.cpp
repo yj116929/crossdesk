@@ -6,6 +6,7 @@
 #include <mobile_controller_protocol.h>
 #include <mobile_game_input.h>
 #include <mobile_device_trust.h>
+#include <signal_server_capabilities.h>
 #include <mobile_direct_connection.h>
 #include <mobile_file_transfer_session.h>
 #include <mobile_video_timing.h>
@@ -15,6 +16,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cctype>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <set>
@@ -122,6 +125,48 @@ class MobileSession {
                 {"generation", s->signal_generation_}, {"id", s->login_.substr(0, s->login_.find('@'))}});
       if (controller && !s->connected_ && status >= MiniRtcSignalFailed && status != MiniRtcSignalReconnecting) s->Disconnect("远程会话信令连接失败");
     });
+  }
+  static int SignalExchange(MiniRtcSignalExchangeStage stage,const char* data,size_t size,
+                            char* response,size_t capacity,void* user) {
+    auto* context=static_cast<Context*>(user);
+    if(!context||!context->owner||!data||size>1024*1024)return -1;
+    auto* self=context->owner;
+    if(stage==MiniRtcSignalExchangeStage::PrepareLogin){
+      std::string assertion,installation;
+      {std::lock_guard lock(self->account_auth_mutex_);assertion=self->account_assertion_;installation=self->installation_id_;}
+      if(assertion.empty()||installation.empty()||!self->trust_)return -1;
+      json login={{"type","login"},{"user_id",""},{"account_assertion",assertion},
+        {"device_key",{{"version",1},{"public_key",self->trust_->PublicKey()}}},
+        {"session_resume_version",1},{"heartbeat_version",1}};
+      const auto encoded=login.dump();if(encoded.size()>capacity)return -1;
+      std::memcpy(response,encoded.data(),encoded.size());return static_cast<int>(encoded.size());
+    }
+    const auto value=json::parse(data,data+size,nullptr,false);
+    if(!value.is_object())return -1;
+    const auto type=value.value("type","");
+    if(type=="login_challenge"){
+      const auto user=value.value("user_id","");const auto nonce=value.value("nonce","");
+      std::string installation;{std::lock_guard lock(self->account_auth_mutex_);installation=self->installation_id_;}
+      if(user!="A-"+installation||nonce.size()!=64||
+         !std::all_of(nonce.begin(),nonce.end(),[](char c){return std::isxdigit(static_cast<unsigned char>(c))&&(!std::isalpha(static_cast<unsigned char>(c))||std::islower(static_cast<unsigned char>(c)));})||!self->trust_)return -1;
+      const auto transcript=json::array({"crossdesk.device-login.v1",user,self->trust_->PublicKey(),nonce}).dump();
+      json reply={{"type","login"},{"user_id",user},{"device_key",{{"version",1},{"public_key",self->trust_->PublicKey()},
+        {"nonce",nonce},{"signature",self->trust_->Sign(transcript)}}},{"session_resume_version",1},{"heartbeat_version",1}};
+      const auto encoded=reply.dump();if(encoded.size()>capacity)return -1;
+      std::memcpy(response,encoded.data(),encoded.size());return static_cast<int>(encoded.size());
+    }
+    if(type=="login"&&value.value("status","")=="success"){
+      const auto caps=value.value("capabilities",json::array());
+      if(!caps.is_array())return -1;
+      const auto has=[&](const char* name){return std::find(caps.begin(),caps.end(),name)!=caps.end();};
+      std::string installation;{std::lock_guard lock(self->account_auth_mutex_);installation=self->installation_id_;}
+      return value.value("service","")=="crossdesk-signal-server"&&value.value("api_version",0)==1&&
+        value.value("account_host_links",false)&&has("device-key-login-v1")&&has("account-host-links-v1")&&
+        has("account-installations-v1")&&has("account-assertions-v1")&&has("account-turn-access-v1")&&
+        has("same-account-passwordless-join-v1")&&
+        value.value("user_id","")=="A-"+installation?0:-1;
+    }
+    return 0;
   }
   static void SignalMessage(const char* data, size_t size, void* user) {
     if (!data || size > 1024*1024) return;
@@ -242,6 +287,7 @@ class MobileSession {
     p.hardware_acceleration = true;
     p.user_id = controller ? controller_login_.c_str() : login_.c_str();
     p.user_data = controller ? control_context_.get() : identity_context_.get();
+    p.on_signal_exchange = SignalExchange;
     p.on_signal_status = Signal; p.on_signal_message = SignalMessage; p.on_connection_status = Connection;
     p.on_net_status_report = Network; p.on_receive_data_buffer = Data; p.on_receive_video_frame = Video; p.on_receive_audio_buffer = Audio;
     return p;
@@ -301,22 +347,28 @@ class MobileSession {
       logs_=v.at("logs").get<std::string>(); login_=v.value("identity",""); version_=v.value("version","0.1.0");
       const auto roots=v.at("certificates").get<std::string>(); directory_=v.at("directory").get<std::string>();
       preview_directory_=v.at("previewDirectory").get<std::string>();
+      account_assertion_=v.value("accountAssertion","");installation_id_=v.value("installationId","");
       if (server_.empty()||server_.size()>=256||server_.find('@')!=std::string::npos||port_<1||port_>65535||
           logs_.size()>=256||roots.empty()||directory_.empty()) throw std::runtime_error("Invalid configuration");
       setenv("SSL_CERT_DIR",roots.c_str(),1);
       if (MiniRtcConfigureLogging(MiniRtcLogOff, nullptr, nullptr) != 0)
         throw std::runtime_error("Unable to configure MiniRTC logging");
+      if(account_assertion_.empty()||installation_id_.empty())throw std::runtime_error("Account sign-in required");
       identity_context_=std::make_unique<Context>(Context{this,false,session_});
       auto p=Parameters(false); identity_=MiniRtcCreatePeer(&p); signal_started_=Clock::now();
       MiniRtcSetAnnouncementCacheDirectory(identity_, (directory_ + "/announcement_catalog").c_str());
       if (!identity_||MiniRtcInit(identity_)!=0) { throw std::runtime_error("Identity initialization failed"); }
+    } else if (op=="accountAuth") {
+      const auto installation=v.value("installationId","");const auto assertion=v.value("assertion","");
+      std::lock_guard lock(account_auth_mutex_);
+      if(installation!=installation_id_||assertion.empty())return;
+      account_assertion_=assertion;
     } else if (op=="stop") Stop();
     else if (op=="version") {
       const auto body=v.at("body").get<std::string>(), current=v.value("version","");
       const bool local=v.value("local",false);
       std::optional<std::string> result;
-      if (local) result=CheckPlatformAppUpdate(current,body,"harmony-arm64");
-      else if (const auto release=ParseVersionInfoJSON(body)) result=AvailableAppUpdate(current,*release).value_or("");
+      if (const auto release=ParseVersionInfoJSON(body)) result=AvailableAppUpdate(current,*release).value_or("");
       Event({{"type","version"},{"request",v.at("request")},{"ok",result.has_value()},{"latest",result.value_or("")}});
     } else if (op=="surface") renderer_.Surface(std::stoull(v.value("id","0")));
     else if (op=="connect") {
@@ -502,7 +554,8 @@ class MobileSession {
   std::unique_ptr<mobile_controller::FileTransferSession> files_;
   mobile_controller::DirectConnection direct_;
   std::unique_ptr<mobile_controller::DeviceTrustIdentity> trust_;
-  std::string server_,logs_,login_,controller_login_,remote_,directory_,preview_directory_,preview_path_,version_;
+  std::mutex account_auth_mutex_;
+  std::string server_,logs_,login_,controller_login_,remote_,directory_,preview_directory_,preview_path_,version_,installation_id_,account_assertion_;
   std::vector<DisplayResolutionPreference> preferred_display_resolutions_;
   int port_=9099,signal_status_=-1;
   uint64_t signal_generation_=0;
@@ -539,4 +592,5 @@ std::string MobileTrustInfo(const std::string& seed, const std::string& device_i
   return json{{"pairing", trust.PairingInfo(device_id.substr(0, device_id.find('@')), "CrossDesk HarmonyOS Mobile")},
               {"fingerprint", trust.Fingerprint()}}.dump();
 }
+std::string MobileSignTrustTranscript(const std::string& seed,const std::string& transcript){mobile_controller::DeviceTrustIdentity trust(seed);return transcript.size()<=8192?trust.Sign(transcript):std::string{};}
 }

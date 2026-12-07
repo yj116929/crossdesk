@@ -24,17 +24,16 @@ final class Fixture {
     var cancellations = 0
     var time = Date(timeIntervalSince1970: 0)
     lazy var checker = AppUpdateChecker(currentVersion: "0.0.1",
-        bundleIdentifier: "com.chunkdash.crossdesk", appStoreID: "6828859211", systemVersion: "17.0",
         fetch: { completion in
         self.replies.append(completion)
         return { self.cancellations += 1 }
     }, now: { self.time })
     func reply(_ value: String?) {
         replies.last!(value.map { version in
-            try! JSONSerialization.data(withJSONObject: ["resultCount": 1, "results": [[
-                "wrapperType": "software", "bundleId": "com.chunkdash.crossdesk",
-                "trackId": 6828859211, "version": version, "minimumOsVersion": "16.0"
-            ]]])
+            try! JSONSerialization.data(withJSONObject: [
+                "tag_name": "v\(version)-20261203", "draft": false,
+                "prerelease": false, "html_url": "https://github.com/yj116929/crossdesk/releases/latest"
+            ])
         })
     }
 }

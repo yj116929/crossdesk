@@ -6,7 +6,7 @@
     <string name="text_23ebae95d26dfe5e" formatted="false">" 장치"</string>
     <string name="text_a7f4dfd234a43b16" formatted="false">" 기사 · "</string>
     <string name="text_2c894057fc526576" formatted="false">" 읽지 않은 항목"</string>
-    <string name="text_d0ac753c6681e578" formatted="false">"CrossDesk원격접속"</string>
+    <string name="text_7ea644f25857e32f" formatted="false">"PerchDesk원격접속"</string>
     <string name="text_0991c6fc1de4ffd6" formatted="false">"GNU GPL 버전 3"</string>
     <string name="text_5ae7dc4079223967" formatted="false">"OpenFEC공지"</string>
     <string name="text_69ad29820a259526" formatted="false">"OpenFEC라이선스 및 소스"</string>
@@ -35,7 +35,7 @@
     <string name="text_2428420e407fe2e8" formatted="false">"합계 "</string>
     <string name="text_d977c7568cc5201e" formatted="false">"총{0}항목 ·{1}읽지 않은 항목"</string>
     <string name="text_52d25a9e30ba94f1" formatted="false">"소개"</string>
-    <string name="text_459c1e980c1c8ce2" formatted="false">"CrossDesk 정보"</string>
+    <string name="text_c6e292899ec42e62" formatted="false">"PerchDesk 정보"</string>
     <string name="text_390a95b65eb33052" formatted="false">"새 버전이 있습니다."</string>
     <string name="text_3fd47edce45b3603" formatted="false">"닫기"</string>
     <string name="text_56a18c93e12fdc4e" formatted="false">"컨트롤 바 닫기"</string>
@@ -241,7 +241,7 @@
     <string name="text_dd6c465847af1b60" formatted="false">"접속비밀번호가 잘못되었습니다. 다시 입력해 주세요."</string>
     <string name="text_defba1d2989bfab4" formatted="false">"인증서 확인 실패 · 다시 시도하려면 클릭하세요."</string>
     <string name="text_44f3d4d52347095a" formatted="false">"먼저 온라인 인증을 완료해주세요."</string>
-    <string name="text_2a07ca002bc5093d" formatted="false">"원격 측에서CrossDesk시스템 서비스를 활성화하고 다시 시도하십시오."</string>
+    <string name="text_db2444cffb0c8e04" formatted="false">"원격 측에서PerchDesk시스템 서비스를 활성화하고 다시 시도하십시오."</string>
     <string name="text_990fd23c62de5ccf" formatted="false">"요청 시간이 초과되어 컴퓨터의 개인 정보 보호 화면 상태가 확인되지 않았습니다."</string>
     <string name="text_e5c8fa6dcf7b2a8b" formatted="false">"현재 파일이 전송될 때까지 기다려 주십시오."</string>
     <string name="text_9305d9d72b06110d" formatted="false">"1~65535 범위의 포트를 입력하세요."</string>
@@ -430,4 +430,132 @@
     <string name="text_ad676972388dd903" formatted="false">"탭하여 선택하고 두 손가락으로 크기를 조절하세요. 다시 탭하면 편집합니다"</string>
     <string name="text_ca7c055606bf477e" formatted="false">"크기 조절"</string>
     <string name="text_755651185711f539" formatted="false">"네이티브 터치"</string>
+    <string name="text_1d3754f6fa195d30" formatted="false">"Set service address"</string>
+    <string name="text_80a57e03f0717f91" formatted="false">"Not configured"</string>
+    <string name="text_cdb9e2a61e6417af" formatted="false">"Sign in to your PerchDesk account"</string>
+    <string name="text_e9be485e266ba780" formatted="false">"Verify your email to create an account."</string>
+    <string name="text_36c7d0c865b8bd8d" formatted="false">"Remove from registration allowlist?"</string>
+    <string name="text_bfefbe804a6b56ef" formatted="false">"Connect to your self-hosted account service"</string>
+    <string name="text_2a03aa801531b956" formatted="false">"A code was sent to this email and expires in 5 minutes."</string>
+    <string name="text_ad85ff0bce8a248e" formatted="false">"This account has no signed-in devices yet."</string>
+    <string name="text_a606685a6247a871" formatted="false">"Account session expired"</string>
+    <string name="text_e0f24425f80203cd" formatted="false">"Request failed. Check your input and try again."</string>
+    <string name="text_869f5bad7e0e2dee" formatted="false">"Password reset. Sign in with your new password."</string>
+    <string name="text_477581b84e505d10" formatted="false">"Client"</string>
+    <string name="text_7c51fb5f94a84436" formatted="false">"Sign in or create an account"</string>
+    <string name="text_cd438f5d0cca898b" formatted="false">"Signed-in devices"</string>
+    <string name="text_bd0bb959fbb4f47c" formatted="false">"Your session expired. Sign in again."</string>
+    <string name="text_7ddf61e9a68a50c1" formatted="false">"Manage registration access and account relay permissions."</string>
+    <string name="text_0542b7f63404edef" formatted="false">"내 기기"</string>
+    <string name="text_572c01ee2bf2cf56" formatted="false">"IP 주소"</string>
+    <string name="text_20a8f1c092383bdf" formatted="false">"Account active"</string>
+    <string name="text_4ec234e395515d24" formatted="false">"9자리 기기 ID"</string>
+    <string name="text_ebfef41c4e784a59" formatted="false">"Remove this device"</string>
+    <string name="text_02739d1bae8bd996" formatted="false">"Service address"</string>
+    <string name="text_dc5fbe35aba22c5d" formatted="false">"We will send a one-time code to your account email."</string>
+    <string name="text_b4aeaf1a27f54f25" formatted="false">"Account service is temporarily unavailable. Your entries are saved. Try again shortly."</string>
+    <string name="text_728a7b601c56bdf8" formatted="false">"Enter your password."</string>
+    <string name="text_06eb15b75f0110f9" formatted="false">"Reset password"</string>
+    <string name="text_9d461b58cf43e3fb" formatted="false">"Account service is unavailable. Try again shortly."</string>
+    <string name="text_49401e20f4cc022c" formatted="false">"Too many requests. Wait 60 seconds and try again."</string>
+    <string name="text_9140d1fe72584b63" formatted="false">"Account devices"</string>
+    <string name="text_23b46a802a8e97f3" formatted="false">"Set up the self-hosted server first."</string>
+    <string name="text_baa2c631952fedfb" formatted="false">"Enter the 6-digit code."</string>
+    <string name="text_6106f0a12583a334" formatted="false">"Refresh failed"</string>
+    <string name="text_586c4c4de9d79eaf" formatted="false">"Manage signed-in devices"</string>
+    <string name="text_7f89728493cb7930" formatted="false">"Password cannot exceed 240 bytes."</string>
+    <string name="text_90ccab754afa1faa" formatted="false">"Enable TURN relay"</string>
+    <string name="text_e998a89272090616" formatted="false">"Remove signed-in device?"</string>
+    <string name="text_5e34c8c8113eb712" formatted="false">"This account’s signed-in devices will lose account connection access."</string>
+    <string name="text_b576d21a56113929" formatted="false">"Use HTTPS. Do not include credentials, query parameters, or fragments."</string>
+    <string name="text_058d9b757e1aa8b3" formatted="false">"Sign in to connect"</string>
+    <string name="text_336b346e425d17fb" formatted="false">"Connect with a device ID or connect directly by IP."</string>
+    <string name="text_fe64f8d417007a24" formatted="false">"Reset your password securely"</string>
+    <string name="text_9b72c2ef3ab47845" formatted="false">"Set up your self-hosted account service before signing in."</string>
+    <string name="text_9b29bf2974157f37" formatted="false">"6-digit email code"</string>
+    <string name="text_2540cf2f5aa062cd" formatted="false">"Disable this account?"</string>
+    <string name="text_daf817b844f8bd88" formatted="false">"Enter a valid HTTPS address."</string>
+    <string name="text_d949bcbe1460c13e" formatted="false">"No accounts to display."</string>
+    <string name="text_cd85770df5d13d04" formatted="false">"You will need to verify your email again before connecting to account devices."</string>
+    <string name="text_63c73c4730f4473e" formatted="false">"App"</string>
+    <string name="text_db5ce6a952e22a36" formatted="false">"Use 10 or more characters, up to 240 bytes."</string>
+    <string name="text_1b3c50766a483148" formatted="false">"Password must contain at least 10 characters."</string>
+    <string name="text_1dfb98a27af3aef2" formatted="false">"Self-hosted server"</string>
+    <string name="text_c68978537cf3b65c" formatted="false">"Current device"</string>
+    <string name="text_8473985cac8aa8e0" formatted="false">"The code is invalid or expired. Request a new code."</string>
+    <string name="text_b6af1a5049fca19d" formatted="false">"Sign out?"</string>
+    <string name="text_dd2967bab81e0550" formatted="false">"Add to allowlist"</string>
+    <string name="text_ef69da05a577148e" formatted="false">"Current device"</string>
+    <string name="text_0139e54b9887614d" formatted="false">"Create password"</string>
+    <string name="text_7867fffad32c880a" formatted="false">"원격 지원"</string>
+    <string name="text_7f1f8d534a8289ca" formatted="false">"This email is not on the registration allowlist. Contact the administrator."</string>
+    <string name="text_ef30d2d1a1a62fcf" formatted="false">"Manage signed-in clients"</string>
+    <string name="text_72e5f9137420705a" formatted="false">"Email verification"</string>
+    <string name="text_4f9ab57abf0baddc" formatted="false">"Sign in to connect. Open account sign-in."</string>
+    <string name="text_c1fe411e029b9ed6" formatted="false">"Connect to this computer"</string>
+    <string name="text_38fc93b29ee22ce5" formatted="false">"Signed-in devices"</string>
+    <string name="text_863971d38f490bed" formatted="false">"Use the HTTPS account service address configured for this deployment."</string>
+    <string name="text_95b13ce6dd9676dc" formatted="false">"IP 주소 또는 도메인"</string>
+    <string name="text_e5cdc827a4525458" formatted="false">"Save service address"</string>
+    <string name="text_d9d217b8a8fede24" formatted="false">"Enter the self-hosted server address."</string>
+    <string name="text_4cea7b046a5d658e" formatted="false">"Set the self-hosted account service address first."</string>
+    <string name="text_9228f9aa4c65f957" formatted="false">"관리자 권한이 필요합니다"</string>
+    <string name="text_6a3a650237323a39" formatted="false">"Device list"</string>
+    <string name="text_bef746ba958f4c35" formatted="false">"Account and devices"</string>
+    <string name="text_311bb313fdeca6aa" formatted="false">"계정"</string>
+    <string name="text_a78a1e4717932956" formatted="false">"Email allowed to register"</string>
+    <string name="text_b786daec66cfa0c7" formatted="false">"Settings and privacy"</string>
+    <string name="text_ba7203f21bfe3e1f" formatted="false">"Sign in to register this device"</string>
+    <string name="text_3bb7f56c2d7eba28" formatted="false">"This device will be signed out immediately and active remote sessions will end."</string>
+    <string name="text_d3d21191f32e79a5" formatted="false">"Working…"</string>
+    <string name="text_a926a56e716acdd6" formatted="false">"Enter a valid email address."</string>
+    <string name="text_2e412e03837f7df0" formatted="false">"Email address"</string>
+    <string name="text_29b1e78f19e76925" formatted="false">"Administrator account"</string>
+    <string name="text_92e634f631f77c06" formatted="false">"Email or password is incorrect. Check your details and try again."</string>
+    <string name="text_0ad48596c192f33a" formatted="false">"Disable TURN relay"</string>
+    <string name="text_30c5a1181b5e0d56" formatted="false">"Account service address"</string>
+    <string name="text_dd9c60a43891f822" formatted="false">"Code sent. Check your email."</string>
+    <string name="text_92cde07d5a1281ff" formatted="false">"Standard account"</string>
+    <string name="text_07bb7be04b398e74" formatted="false">"Account sign-in"</string>
+    <string name="text_9f62277ea2201544" formatted="false">"View your linked devices and connect by account after signing in."</string>
+    <string name="text_426175941e1cd6fe" formatted="false">"Account service"</string>
+    <string name="text_0dd9124da3955693" formatted="false">"Account and registration access"</string>
+    <string name="text_788b131a9a0ab06e" formatted="false">"Email sign-in"</string>
+    <string name="text_6aee6a5f51ce82b9" formatted="false">"Service unavailable"</string>
+    <string name="text_af087bdbb2afd85d" formatted="false">"Resend code in {0}s"</string>
+    <string name="text_e961c3f3e8751109" formatted="false">"Remove device"</string>
+    <string name="text_67025e71dbf10d59" formatted="false">"Page {0} of {1}"</string>
+    <string name="text_5fb97f48ef8e6846" formatted="false">"Create your account"</string>
+    <string name="text_f48d12cf530a7ffa" formatted="false">"Create account"</string>
+    <string name="text_5eb350efbf9f7daa" formatted="false">"이메일 변경"</string>
+    <string name="text_f695a4957ad773e3" formatted="false">"Sign in to see the remote computers linked to this account."</string>
+    <string name="text_db90edbe0d3f2df8" formatted="false">"No remote computers are linked to this account yet. Sign in to this account on a remote computer to link it."</string>
+    <string name="text_936067518de3da94" formatted="false">"Sign in to sync your remote devices and connect using your account."</string>
+    <string name="text_8fa3bed7ad9c3f57" formatted="false">"No remote computers are linked yet."</string>
+    <string name="text_fe4954ed774202e2" formatted="false">"계정에 로그인하면 기기를 볼 수 있습니다."</string>
+    <string name="text_0cce84f2a44d00d2" formatted="false">"계정에 연결된 기기가 여기에 표시됩니다."</string>
+    <string name="text_7808eb078b9cd228" formatted="false">"Sign in to the same account on a remote computer to link it."</string>
+    <string name="text_1628b59870ffa0a2" formatted="false">"장치 ID"</string>
+    <string name="text_c1f65837307903eb" formatted="false">"로그아웃됨"</string>
+    <string name="text_4656fed515ae8f99" formatted="false">"코드 보내기"</string>
+    <string name="text_aee88743413144a2" formatted="false">"새로고침"</string>
+    <string name="text_1e2df9c3075ae9e4" formatted="false">"로그인"</string>
+    <string name="text_8fa7628721a5aedb" formatted="false">"계정 목록"</string>
+    <string name="text_eba54690937bc532" formatted="false">"계정 관리"</string>
+    <string name="text_e9dce4eec604fc1c" formatted="false">"Resend code"</string>
+    <string name="text_515e9c7cf7b29c98" formatted="false">"새 비밀번호"</string>
+    <string name="text_b6c13bfe9a02fbb8" formatted="false">"계정이 비활성화되었습니다"</string>
+    <string name="text_9ed73f41f38ec6f1" formatted="false">"계정 비활성화"</string>
+    <string name="text_3ab8cc15939f3b5c" formatted="false">"로그아웃"</string>
+    <string name="text_a621ab606db2a11f" formatted="false">"비밀번호"</string>
+    <string name="text_747b0f9082e6e39a" formatted="false">"로그인으로 돌아가기"</string>
+    <string name="text_7f163aa7938db070" formatted="false">"가입 허용 목록"</string>
+    <string name="text_d832a97894fce78b" formatted="false">"비밀번호 찾기"</string>
+    <string name="text_7c9691192f1b7340" formatted="false">"계속"</string>
+    <string name="text_e3a32b810bdf1548" formatted="false">"이메일과 비밀번호로 로그인하세요."</string>
+    <string name="text_ce26513e25a67688" formatted="false">"Enter the email code, then choose a new password."</string>
+    <string name="text_2003694b2d4e9695" formatted="false">"Enter the code we send, then choose a password to finish registration."</string>
+    <string name="text_7f98620a54e62e20" formatted="false">"Verify your email"</string>
+    <string name="text_cb1d977947077d31" formatted="false">"Welcome back"</string>
+    <string name="text_5a2cac68fd2d63f9" formatted="false">"내 계정"</string>
 </resources>

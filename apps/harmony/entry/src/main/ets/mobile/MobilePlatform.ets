@@ -192,12 +192,29 @@ export class MobilePlatform {
   async version(): Promise<string | undefined> {
     const request = http.createHttp(); this.requests.push(request);
     try {
-      const response = await request.request('https://version.crossdesk.cn/version.json', {
+      const response = await request.request('https://api.github.com/repos/yj116929/crossdesk/releases/latest', {
         method: http.RequestMethod.GET, connectTimeout: 15000, readTimeout: 15000,
-        expectDataType: http.HttpDataType.STRING, usingCache: false, maxLimit: 256 * 1024
+        expectDataType: http.HttpDataType.STRING, usingCache: false, maxLimit: 256 * 1024,
+        header: {
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'PerchDesk-HarmonyOS'
+        }
       });
       if (response.responseCode !== 200 || typeof response.result !== 'string' || response.result.length > 256 * 1024) return undefined;
-      return response.result;
+      const release = JSON.parse(response.result) as Record<string, Object>;
+      if (release['draft'] !== false || release['prerelease'] !== false) return undefined;
+      let tag = release['tag_name'] as string;
+      if (tag.startsWith('ios-') || tag.startsWith('android-')) tag = tag.substring(tag.indexOf('-') + 1);
+      if (tag.startsWith('v') || tag.startsWith('V')) tag = tag.substring(1);
+      const published = release['published_at'] as string;
+      return JSON.stringify({
+        version: tag,
+        latest_version: tag,
+        releaseName: release['name'] ?? '',
+        releaseNotes: release['body'] ?? '',
+        releaseDate: published?.substring(0, 10) ?? ''
+      });
     } catch { return undefined; }
     finally { this.requests = this.requests.filter((r: http.HttpRequest) => r !== request); request.destroy(); }
   }

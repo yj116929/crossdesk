@@ -43,7 +43,7 @@ sudo apt install "./crossdesk-virtual-desktop-xfce-linux-amd64-<version>.deb"
 
 1. **准备被控电脑。** 安装并运行 CrossDesk，切换至 ID 连接模式，等待底部显示“已连接服务器”。在左侧“本桌面”查看 **本机 ID** 和 **密码**，提供给控制端。
 2. **输入对端 ID。** 在控制端右侧“远程桌面 → 对端 ID”输入被控电脑的 **9 位 ID**，点击 **连接**。
-3. **完成密码验证。** 按弹窗输入被控电脑当前的连接密码，确认后等待远程画面出现。需要保存密码时勾选“记住密码”。
+3. **完成连接验证。** 同一账号下已绑定的设备无需再输入访问密码。连接其他账号的设备时，输入被控电脑当前的连接密码。等待远程画面出现。需要保存跨账号设备密码时勾选“记住密码”。
 4. **查看近期连接。** 标题旁可切换 **主控记录** 和 **被控记录**。默认打开主控记录，可重连、修改别名、管理分组或删除设备。切到被控记录可查看成功连接过本机的主控端标识和最近连接时间，IP 直连显示来源 IP。同一来源再次连接会更新这张卡片，可通过“…”菜单修改别名或删除记录。
 
 本机密码旁的眼睛按钮用于显示 / 隐藏密码，刷新按钮用于生成新的随机密码，铅笔按钮用于手动修改。密码统一为 **6 位数字或英文字母**。修改或刷新时需保持连接服务器；等待修改成功、客户端重新连接后，再复制当前密码。已保存旧密码的控制端需重新输入。
@@ -83,11 +83,11 @@ UDP 范围包含两个端点，容器内外的 UDP 端口号须一一相同。�
 
 ### 从浏览器连接
 
-1. 保持被控电脑上的 CrossDesk 运行，并确认已连接服务器。
-2. 打开 [Web 客户端](https://web.crossdesk.cn/)，输入 **远程设备 ID** 和 **密码**，点击“连接”。
+1. 保持被控电脑上的 CrossDesk 运行，并确认已连接你的自建服务器。
+2. 部署 [Web 客户端源码](https://github.com/yj116929/crossdesk-web-client)，配置同一自建信令服务与能力检查地址后，在部署的页面输入 **远程设备 ID** 和 **密码**。
 3. 连接后使用页面提供的显示器、鼠标模式和键盘控件操作远端；手机和平板也可通过浏览器访问。
 
-如果使用自建服务器，需要让控制端与被控端接入同一服务；Web 部署配置见 [CrossDesk Web Client](https://github.com/kunkundi/crossdesk-web-client)。
+如果使用自建服务器，需要让控制端与被控端接入同一服务；Web 部署配置见 [CrossDesk Web Client](https://github.com/yj116929/crossdesk-web-client)。
 
 <p align="center">
   <img src="images/web-client.png" width="800" alt="Web 客户端连接首页" />
@@ -309,7 +309,7 @@ iOS、Android 和鸿蒙原生控制端都可以在会话悬浮菜单中切换输
 
 iPhone 和 iPad 客户端用于控制远程电脑，当前不能把手机或平板共享为被控桌面。
 
-1. 从 [App Store](https://apps.apple.com/app/id6828859211) 安装，具体系统要求以商店页面为准；也可按 [iOS 使用与构建说明](../apps/ios/README.md) 使用 Xcode 构建并签名，当前源码目标为 iOS 16+。
+1. 按 [iOS 使用与构建说明](../apps/ios/README.md) 使用 Xcode 构建并签名，当前源码目标为 iOS 16+。
 2. 在首页输入对端 ID，点击连接并填写密码；成功连接后可从“最近连接”中重连。
 3. 画面出现后，可拖动虚拟鼠标瞄准并点击，或收起它以使用相对或绝对鼠标手势。见 [触控方式](#mobile-input)。
 4. 点击悬浮图标展开菜单，可切换显示器、显示键盘、控制声音或发送文件。收到的文件位于应用的 `Documents/Received`，可通过传输状态旁的分享按钮导出。
@@ -322,7 +322,7 @@ iPhone 和 iPad 客户端用于控制远程电脑，当前不能把手机或平�
 
 ## 原生 Android 控制端
 
-Android 客户端支持 Android 8.0+ 的 arm64 手机和平板，可从 [官网](https://www.crossdesk.cn/) 或 [GitHub Releases](https://github.com/kunkundi/crossdesk/releases) 下载已签名 APK 安装。自行构建见 [Android 使用与构建说明](../apps/android/README.md)。
+Android 客户端支持 Android 8.0+ 的 arm64 手机和平板，可从 [PerchDesk GitHub Releases](https://github.com/yj116929/crossdesk/releases) 下载已签名 APK 安装。自行构建见 [Android 使用与构建说明](../apps/android/README.md)。
 
 1. 在电脑上运行 CrossDesk，在手机首页输入电脑端的设备 ID，连接后填写密码。
 2. 在设置中选择相对鼠标（触控板）或绝对位置模式。支持长按右键、双指滚动、捏合缩放，以及外接键盘和鼠标。
@@ -352,7 +352,7 @@ Android 可接收 H.264 和 AV1 画面，具备 HEVC 硬解能力的设备还可
 
 Windows 会自动选择可用的屏幕采集方式，无需手动设置。无显示器时会尝试使用虚拟显示器；不可用时画面分辨率或帧率可能受限。
 
-**CrossDesk Service**（服务名 `CrossDeskService`）提供锁屏、登录、凭据输入及安全桌面的状态上报、`Ctrl+Alt+Del` 发送和键鼠输入转发。
+**PerchDesk Service**（服务名 `CrossDeskService`）提供锁屏、登录、凭据输入及安全桌面的状态上报、`Ctrl+Alt+Del` 发送和键鼠输入转发。
 
 安装版默认注册按需启动的服务，客户端启动时尝试启动它；未启用无人值守时，本机没有 CrossDesk 客户端进程后服务会自动退出。便携版可在提示窗口或“设置 → 锁屏控制服务”中安装服务，需要管理员权限。
 
@@ -368,10 +368,10 @@ Windows 安装版开启 **开机自启** 后，可在登录前使用同一 ID �
 
 直接运行新编译的客户端只会尝试启动已经注册的服务，不会修改服务的程序路径，也不会重启正在运行的旧服务。若电脑键盘可用，但系统输入法在记事本与锁屏中均不可用，且日志显示 `Secure desktop text injection failed: error=unknown_command`，请先更新服务程序及其注册路径。
 
-在包含新版 `CrossDesk.exe`、`crossdesk_service.exe` 和 `crossdesk_session_helper.exe` 的完整构建目录中打开**管理员 PowerShell**，执行：
+在包含新版 `PerchDesk.exe`、`crossdesk_service.exe` 和 `crossdesk_session_helper.exe` 的完整构建目录中打开**管理员 PowerShell**，执行：
 
 ```powershell
-$crossdeskExe = (Resolve-Path .\CrossDesk.exe).Path;
+$crossdeskExe = (Resolve-Path .\PerchDesk.exe).Path;
 foreach ($serviceAction in '--service-stop', '--service-install', '--service-start') {
     $serviceProcess = Start-Process -FilePath $crossdeskExe -ArgumentList $serviceAction -Wait -PassThru;
     if ($serviceProcess.ExitCode -ne 0) {
@@ -389,9 +389,9 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 在“设置 → 开机自启”中开启并保存，主界面的本机 ID 和密码可以在登录前后通用，无需另记一套连接信息。也可以在完整安装目录中打开**管理员 PowerShell**启用同一功能；首次使用 CLI 启用前，先关闭普通客户端，或直接使用运行中客户端的设置开关：
 
 ```powershell
-.\CrossDesk.exe --unattended-enable
+.\PerchDesk.exe --unattended-enable
 # 查看共享的设备 ID、密码、online 状态及当前托管方 mode
-.\CrossDesk.exe --unattended-status
+.\PerchDesk.exe --unattended-status
 ```
 
 使用返回的 `device_id` 和 `password` 连接。再次启用会保留共享身份；自建服务器的根证书需安装到本地计算机的信任存储。
@@ -406,7 +406,7 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 
 ```powershell
 # 停止无人值守被控端，并恢复服务按需启动
-.\CrossDesk.exe --unattended-disable
+.\PerchDesk.exe --unattended-disable
 ```
 
 关闭设置中的“开机自启”等同于禁用无人值守模式；CLI 的启停结果也会反映在该开关中。单独禁用或卸载服务会保留机器身份。卸载整个客户端时，可选择删除机器设备 ID、保存的密码和可信设备，以便重装后重新注册。静默卸载默认保留机器身份。
@@ -416,16 +416,16 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 <details>
 <summary>手动部署与服务管理命令</summary>
 
-保留完整安装目录；自行部署构建产物时，将 `CrossDesk.exe`、`crossdesk_service.exe`、`crossdesk_session_helper.exe` 及同次构建输出的全部 `.dll` 放在同一目录。在该目录打开管理员 PowerShell，按需执行：
+保留完整安装目录；自行部署构建产物时，将 `PerchDesk.exe`、`crossdesk_service.exe`、`crossdesk_session_helper.exe` 及同次构建输出的全部 `.dll` 放在同一目录。在该目录打开管理员 PowerShell，按需执行：
 
 ```powershell
-.\CrossDesk.exe --service-install
-.\CrossDesk.exe --service-start
-.\CrossDesk.exe --service-status
-.\CrossDesk.exe --service-ping
+.\PerchDesk.exe --service-install
+.\PerchDesk.exe --service-start
+.\PerchDesk.exe --service-status
+.\PerchDesk.exe --service-ping
 # 停止或卸载服务
-.\CrossDesk.exe --service-stop
-.\CrossDesk.exe --service-uninstall
+.\PerchDesk.exe --service-stop
+.\PerchDesk.exe --service-uninstall
 ```
 
 </details>
@@ -439,8 +439,8 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 可自行部署信令服务与 TURN 中继，并在桌面客户端 **☰ → 设置 → 常规 → 自托管配置** 中填写连接信息。控制端与被控端都需要启用同一套配置。
 
 - [自托管指南](SELF_HOSTING.md)：当前 Compose 部署入口、客户端设置、证书信任与排查。
-- [CrossDesk Server](https://github.com/kunkundi/crossdesk-server)：服务端源码与发布配置。
-- [CrossDesk Web Client](https://github.com/kunkundi/crossdesk-web-client)：浏览器端源码与自托管说明。
+- [CrossDesk Server](https://github.com/yj116929/crossdesk-server)：服务端源码与发布配置。
+- [CrossDesk Web Client](https://github.com/yj116929/crossdesk-web-client)：浏览器端源码与自托管说明。
 
 <p align="center">
   <img src="images/desktop-self-hosted-zh.png" width="720" alt="自托管服务器设置" />

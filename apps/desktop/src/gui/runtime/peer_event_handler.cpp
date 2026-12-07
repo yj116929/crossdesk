@@ -118,14 +118,18 @@ int PeerEventHandler::OnSignalExchange(MiniRtcSignalExchangeStage stage, const c
   if (!handler || !message) return -1;
   auto callback = handler->EnterCallback();
   if (!callback) return -1;
-  if (stage == MiniRtcSignalExchangeStage::IncomingMessage &&
-      !handler->device_login_.Pending()) return 0;
   try {
     return handler->device_login_.Exchange(stage,
         nlohmann::json::parse(message, message + size),
-        handler->owner_.trusted_devices_.get(), response, capacity);
+        handler->owner_.trusted_devices_.get(),
+        &handler->owner_.account_session_, response, capacity);
+  } catch (const nlohmann::json::exception& error) {
+    LOG_ERROR("Device login JSON state error; stage={}, code={}",
+              static_cast<int>(stage), error.id);
+    return -1;
   } catch (const std::exception&) {
-    LOG_ERROR("Device login protocol or identity unavailable");
+    LOG_ERROR("Device login protocol or identity unavailable; stage={}",
+              static_cast<int>(stage));
     return -1;
   }
 }

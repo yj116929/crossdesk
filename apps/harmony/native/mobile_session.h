@@ -21,6 +21,7 @@ __attribute__((visibility("default"))) std::string MobileDirectEndpoint(
 __attribute__((visibility("default"))) void MobileShutdown();
 __attribute__((visibility("default"))) std::string MobileGenerateTrustKey();
 __attribute__((visibility("default"))) std::string MobileTrustInfo(const std::string& seed, const std::string& device_id);
+__attribute__((visibility("default"))) std::string MobileSignTrustTranscript(const std::string& seed, const std::string& transcript);
 }
 
 #endif

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <cstdint>
@@ -38,6 +39,11 @@ struct ConfigCenter::IniStorage : CSimpleIniA {
 
 namespace {
 
+constexpr char kDefaultSignalHost[] = "remote.pigperch.top";
+constexpr char kDefaultAccountUrl[] = "https://remote.pigperch.top";
+constexpr char kPreviousSignalHost[] = "110.40.177.207";
+constexpr char kPreviousAccountUrl[] = "https://110.40.177.207";
+
 std::optional<ConfigCenter::VIDEO_ENCODE_FORMAT> VideoFormatFromSetting(long value) {
   using Format = ConfigCenter::VIDEO_ENCODE_FORMAT;
   switch (value) {
@@ -54,6 +60,36 @@ std::optional<ConfigCenter::VIDEO_ENCODE_FORMAT> VideoFormatFromSetting(long val
 bool IsValidTurnModeValue(long value) {
   return value >= static_cast<long>(ConfigCenter::TURN_MODE::DISABLED) &&
          value <= static_cast<long>(ConfigCenter::TURN_MODE::FORCE_TCP);
+}
+
+bool IsCrossDeskPublicEndpoint(const char* host) {
+  if (!host) return false;
+  std::string normalized(host);
+  std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+                 [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+  while (!normalized.empty() && normalized.back() == '.')
+    normalized.pop_back();
+  return normalized == "api.crossdesk.cn";
+}
+
+bool IsCrossDeskPublicAddress(const std::string& endpoint) {
+  MiniRtcSignalServerAddress address{};
+  return MiniRtcParseSignalServerAddress(endpoint.data(), endpoint.size(), &address) == 0 &&
+         IsCrossDeskPublicEndpoint(address.host);
+}
+
+bool IsCrossDeskPublicAccountUrl(const std::string& url) {
+  constexpr const char* scheme = "https://";
+  if (url.rfind(scheme, 0) != 0) return false;
+  const auto start = std::strlen(scheme);
+  const auto end = url.find_first_of("/:?#", start);
+  std::string host = url.substr(start, end == std::string::npos
+      ? std::string::npos : end - start);
+  std::transform(host.begin(), host.end(), host.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::tolower(ch));
+  });
+  while (!host.empty() && host.back() == '.') host.pop_back();
+  return host == "api.crossdesk.cn";
 }
 
 bool ValidStreamWindowSize(std::int64_t width, std::int64_t height) {
@@ -219,8 +255,10 @@ int ConfigCenter::Load(LoadMode mode) {
       persist_config_migration = true;
     }
   }
-  enable_self_hosted_ =
-      ini_->GetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
+  const bool saved_self_hosted =
+      ini_->GetBoolValue(section_, "enable_self_hosted", true);
+  enable_self_hosted_ = true;
+  if (!saved_self_hosted) persist_config_migration = true;
 
   const char* signal_server_host_value =
       ini_->GetValue(section_, "signal_server_host", nullptr);
@@ -228,7 +266,8 @@ int ConfigCenter::Load(LoadMode mode) {
       strlen(signal_server_host_value) > 0) {
     signal_server_host_ = signal_server_host_value;
   } else {
-    signal_server_host_ = "";
+    signal_server_host_ = kDefaultSignalHost;
+    persist_config_migration = true;
   }
   const char* signal_server_port_value =
       ini_->GetValue(section_, "signal_server_port", nullptr);
@@ -237,7 +276,24 @@ int ConfigCenter::Load(LoadMode mode) {
     signal_server_port_ =
         static_cast<int>(ini_->GetLongValue(section_, "signal_server_port", 0));
   } else {
-    signal_server_port_ = 0;
+    signal_server_port_ = 443;
+    persist_config_migration = true;
+  }
+  if (IsCrossDeskPublicAddress(signal_server_host_) ||
+      (signal_server_host_ == kPreviousSignalHost && signal_server_port_ == 443)) {
+    signal_server_host_ = kDefaultSignalHost;
+    signal_server_port_ = 443;
+    persist_config_migration = true;
+  }
+  account_service_url_ = ini_->GetValue(section_, "account_service_url", "");
+  if (account_service_url_.empty() ||
+      account_service_url_ == kPreviousAccountUrl ||
+      account_service_url_ == std::string(kPreviousAccountUrl) + "/" ||
+      account_service_url_.rfind("https://", 0) != 0 ||
+      IsCrossDeskPublicAccountUrl(account_service_url_) ||
+      account_service_url_.find_first_of(" \t\r\n@?#") != std::string::npos) {
+    account_service_url_ = kDefaultAccountUrl;
+    persist_config_migration = true;
   }
   enable_autostart_ =
       ini_->GetBoolValue(section_, "enable_autostart", enable_autostart_);
@@ -377,11 +433,10 @@ int ConfigCenter::Save() {
   ini_->SetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
 
   // only save when self hosted
-  if (enable_self_hosted_) {
-    ini_->SetValue(section_, "signal_server_host", signal_server_host_.c_str());
-    ini_->SetLongValue(section_, "signal_server_port",
-                      static_cast<long>(signal_server_port_));
-  }
+  ini_->SetValue(section_, "signal_server_host", signal_server_host_.c_str());
+  ini_->SetLongValue(section_, "signal_server_port",
+                    static_cast<long>(signal_server_port_));
+  ini_->SetValue(section_, "account_service_url", account_service_url_.c_str());
 
   ini_->SetBoolValue(section_, "enable_autostart", enable_autostart_);
   ini_->SetBoolValue(section_, "enable_daemon", enable_daemon_);
@@ -425,6 +480,7 @@ std::string ConfigCenter::ExportSharedHostConfig() const {
   host.SetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
   host.SetValue(section_, "signal_server_host", signal_server_host_.c_str());
   host.SetLongValue(section_, "signal_server_port", signal_server_port_);
+  host.SetValue(section_, "account_service_url", account_service_url_.c_str());
   host.SetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
   host.SetLongValue(section_, "direct_start_bitrate_bps", direct_start_bitrate_bps_);
   host.SetLongValue(section_, "relay_start_bitrate_bps", relay_start_bitrate_bps_);
@@ -453,6 +509,7 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
       host.GetLongValue(section_, "shared_identity_config_version", 0) != 1) return -1;
   const bool self_hosted = host.GetBoolValue(section_, "enable_self_hosted", false);
   const std::string server = host.GetValue(section_, "signal_server_host", "");
+  const std::string account_service = host.GetValue(section_, "account_service_url", "");
   const long port = host.GetLongValue(section_, "signal_server_port", 0);
   const long turn = host.GetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
   const bool realtime_rc = host.GetBoolValue(section_, "desktop_realtime_rate_control",
@@ -469,11 +526,17 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const bool trusted = host.GetBoolValue(section_, "trusted_devices_only", false);
   const bool lock = host.GetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
   MiniRtcSignalServerAddress address{};
-  if (!IsValidTurnModeValue(turn) || !format ||
-      (self_hosted && (port < 1 || port > 65535 ||
-       MiniRtcParseSignalServerAddress(server.data(), server.size(), &address) != 0))) return -1;
-  if (StoreValues({{"enable_self_hosted", self_hosted ? "true" : "false"},
+  if (!self_hosted || !IsValidTurnModeValue(turn) || !format ||
+      (!account_service.empty() &&
+       (account_service.rfind("https://", 0) != 0 ||
+        IsCrossDeskPublicAccountUrl(account_service) ||
+        account_service.find_first_of(" \t\r\n@?#") != std::string::npos)) ||
+      (port < 1 || port > 65535 ||
+       MiniRtcParseSignalServerAddress(server.data(), server.size(), &address) != 0 ||
+       IsCrossDeskPublicEndpoint(address.host))) return -1;
+  if (StoreValues({{"enable_self_hosted", "true"},
                    {"signal_server_host", server}, {"signal_server_port", std::to_string(port)},
+                   {"account_service_url", account_service},
                    {"turn_mode", std::to_string(turn)}, {"video_encode_format", std::to_string(static_cast<int>(*format))},
                    {"desktop_realtime_rate_control", realtime_rc ? "true" : "false"},
                    {"direct_start_bitrate_bps", std::to_string(direct_bps)},
@@ -485,9 +548,10 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
     if (save_failed) *save_failed = true;
     return -1;
   }
-  enable_self_hosted_ = self_hosted;
+  enable_self_hosted_ = true;
   signal_server_host_ = server;
   signal_server_port_ = static_cast<int>(port);
+  account_service_url_ = account_service;
   turn_mode_ = static_cast<TURN_MODE>(turn);
   direct_start_bitrate_bps_ = direct_bps;
   relay_start_bitrate_bps_ = relay_bps;
@@ -571,6 +635,7 @@ int ConfigCenter::SetForceRelay(bool force_relay) {
 int ConfigCenter::SetServerHost(const std::string& host) {
   MiniRtcSignalServerAddress address{};
   if (MiniRtcParseSignalServerAddress(host.data(), host.size(), &address) != 0) return -1;
+  if (IsCrossDeskPublicEndpoint(address.host)) return -1;
   if (address.port) return SetServerEndpoint(host, address.port);
   const auto normalized = std::string(address.host) + address.target;
   if (StoreValues({{"signal_server_host", normalized}}) != 0) return -1;
@@ -581,6 +646,7 @@ int ConfigCenter::SetServerHost(const std::string& host) {
 int ConfigCenter::SetServerEndpoint(const std::string& host, int port) {
   MiniRtcSignalServerAddress address{};
   if (MiniRtcParseSignalServerAddress(host.data(), host.size(), &address) != 0) return -1;
+  if (IsCrossDeskPublicEndpoint(address.host)) return -1;
   if (address.port) port = address.port;
   if (port < 1 || port > 65535) return -1;
   const auto normalized = std::string(address.host) + address.target;
@@ -598,9 +664,9 @@ int ConfigCenter::SetServerPort(int port) {
 }
 
 int ConfigCenter::SetSelfHosted(bool enabled) {
-  if (enabled && (signal_server_host_.empty() || signal_server_port_ < 1 || signal_server_port_ > 65535)) return -1;
-  if (StoreValues({{"enable_self_hosted", enabled ? "true" : "false"}}) != 0) return -1;
-  enable_self_hosted_ = enabled;
+  if (!enabled) return -1;
+  if (StoreValues({{"enable_self_hosted", "true"}}) != 0) return -1;
+  enable_self_hosted_ = true;
   return 0;
 }
 
@@ -922,15 +988,23 @@ std::string ConfigCenter::GetSignalServerHost() const {
 
 int ConfigCenter::GetSignalServerPort() const { return signal_server_port_; }
 
-std::string ConfigCenter::GetDefaultServerHost() const {
-  return signal_server_host_default_;
+std::string ConfigCenter::GetAccountServiceUrl() const {
+  return account_service_url_;
 }
 
-int ConfigCenter::GetDefaultSignalServerPort() const {
-  return server_port_default_;
+int ConfigCenter::SetAccountServiceUrl(const std::string& url) {
+  if (!url.empty() &&
+      (url.rfind("https://", 0) != 0 ||
+       IsCrossDeskPublicAccountUrl(url) ||
+       url.find_first_of(" \t\r\n@") != std::string::npos ||
+       url.find('#') != std::string::npos || url.find('?') != std::string::npos))
+    return -1;
+  if (StoreValues({{"account_service_url", url}}) != 0) return -1;
+  account_service_url_ = url;
+  return 0;
 }
 
-bool ConfigCenter::IsSelfHosted() const { return enable_self_hosted_; }
+bool ConfigCenter::IsSelfHosted() const { return true; }
 
 bool ConfigCenter::IsEnableAutostart() const {
 #ifdef _WIN32

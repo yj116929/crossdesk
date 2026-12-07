@@ -6,7 +6,7 @@
     <string name="text_23ebae95d26dfe5e" formatted="false">" 台设备"</string>
     <string name="text_a7f4dfd234a43b16" formatted="false">" 条 · "</string>
     <string name="text_2c894057fc526576" formatted="false">" 条未读"</string>
-    <string name="text_d0ac753c6681e578" formatted="false">"CrossDesk 远程连接"</string>
+    <string name="text_7ea644f25857e32f" formatted="false">"PerchDesk 远程连接"</string>
     <string name="text_0991c6fc1de4ffd6" formatted="false">"GNU GPL 第 3 版"</string>
     <string name="text_5ae7dc4079223967" formatted="false">"OpenFEC 告知"</string>
     <string name="text_69ad29820a259526" formatted="false">"OpenFEC 许可与源码"</string>
@@ -35,7 +35,7 @@
     <string name="text_2428420e407fe2e8" formatted="false">"共 "</string>
     <string name="text_d977c7568cc5201e" formatted="false">"共 {0} 条 · {1} 条未读"</string>
     <string name="text_52d25a9e30ba94f1" formatted="false">"关于"</string>
-    <string name="text_459c1e980c1c8ce2" formatted="false">"关于 CrossDesk"</string>
+    <string name="text_c6e292899ec42e62" formatted="false">"关于 PerchDesk"</string>
     <string name="text_390a95b65eb33052" formatted="false">"关于，有新版本"</string>
     <string name="text_3fd47edce45b3603" formatted="false">"关闭"</string>
     <string name="text_56a18c93e12fdc4e" formatted="false">"关闭控制栏"</string>
@@ -241,7 +241,7 @@
     <string name="text_dd6c465847af1b60" formatted="false">"访问密码错误，请重新输入"</string>
     <string name="text_defba1d2989bfab4" formatted="false">"证书校验失败 · 点击重试"</string>
     <string name="text_44f3d4d52347095a" formatted="false">"请先完成联网授权"</string>
-    <string name="text_2a07ca002bc5093d" formatted="false">"请在远端启用 CrossDesk 系统服务后重试"</string>
+    <string name="text_db2444cffb0c8e04" formatted="false">"请在远端启用 PerchDesk 系统服务后重试"</string>
     <string name="text_990fd23c62de5ccf" formatted="false">"请求超时，尚未确认电脑的隐私屏状态"</string>
     <string name="text_e5c8fa6dcf7b2a8b" formatted="false">"请等待当前文件发送完成"</string>
     <string name="text_9305d9d72b06110d" formatted="false">"请输入 1–65535 范围内的端口"</string>
@@ -430,4 +430,132 @@
     <string name="text_ad676972388dd903" formatted="false">"轻点选中，双指缩放，再点编辑"</string>
     <string name="text_ca7c055606bf477e" formatted="false">"调整大小"</string>
     <string name="text_755651185711f539" formatted="false">"原生触控"</string>
+    <string name="text_1d3754f6fa195d30" formatted="false">"设置服务地址"</string>
+    <string name="text_80a57e03f0717f91" formatted="false">"未配置"</string>
+    <string name="text_cdb9e2a61e6417af" formatted="false">"登录你的 PerchDesk 账号"</string>
+    <string name="text_e9be485e266ba780" formatted="false">"使用邮箱验证码完成注册。"</string>
+    <string name="text_36c7d0c865b8bd8d" formatted="false">"移除注册白名单？"</string>
+    <string name="text_bfefbe804a6b56ef" formatted="false">"连接自建账号服务"</string>
+    <string name="text_2a03aa801531b956" formatted="false">"验证码已发送到此邮箱，有效期 5 分钟。"</string>
+    <string name="text_ad85ff0bce8a248e" formatted="false">"这个账号还没有登录设备。"</string>
+    <string name="text_a606685a6247a871" formatted="false">"账号登录已失效"</string>
+    <string name="text_e0f24425f80203cd" formatted="false">"请求失败，请检查输入后重试。"</string>
+    <string name="text_869f5bad7e0e2dee" formatted="false">"密码已重置，请使用新密码登录。"</string>
+    <string name="text_477581b84e505d10" formatted="false">"客户端"</string>
+    <string name="text_7c51fb5f94a84436" formatted="false">"登录或注册账号"</string>
+    <string name="text_cd438f5d0cca898b" formatted="false">"登录设备"</string>
+    <string name="text_bd0bb959fbb4f47c" formatted="false">"登录状态已失效，请重新登录。"</string>
+    <string name="text_7ddf61e9a68a50c1" formatted="false">"管理注册许可和账号中继权限。"</string>
+    <string name="text_0542b7f63404edef" formatted="false">"我的设备"</string>
+    <string name="text_572c01ee2bf2cf56" formatted="false">"IP 地址"</string>
+    <string name="text_20a8f1c092383bdf" formatted="false">"账号正常"</string>
+    <string name="text_4ec234e395515d24" formatted="false">"9 位设备 ID"</string>
+    <string name="text_ebfef41c4e784a59" formatted="false">"移除此设备"</string>
+    <string name="text_02739d1bae8bd996" formatted="false">"服务地址"</string>
+    <string name="text_dc5fbe35aba22c5d" formatted="false">"我们会向账号邮箱发送一次性验证码。"</string>
+    <string name="text_b4aeaf1a27f54f25" formatted="false">"账号服务暂时不可用，输入内容已保留，请稍后重试。"</string>
+    <string name="text_728a7b601c56bdf8" formatted="false">"请输入密码"</string>
+    <string name="text_06eb15b75f0110f9" formatted="false">"找回密码"</string>
+    <string name="text_9d461b58cf43e3fb" formatted="false">"账号服务暂不可用，请稍后重试"</string>
+    <string name="text_49401e20f4cc022c" formatted="false">"发送过于频繁，请等待 60 秒后重试。"</string>
+    <string name="text_9140d1fe72584b63" formatted="false">"账号设备"</string>
+    <string name="text_23b46a802a8e97f3" formatted="false">"请先配置自建服务器"</string>
+    <string name="text_baa2c631952fedfb" formatted="false">"请输入 6 位验证码"</string>
+    <string name="text_6106f0a12583a334" formatted="false">"刷新失败"</string>
+    <string name="text_586c4c4de9d79eaf" formatted="false">"管理已登录设备"</string>
+    <string name="text_7f89728493cb7930" formatted="false">"密码不能超过 240 字节"</string>
+    <string name="text_90ccab754afa1faa" formatted="false">"启用 TURN 中继"</string>
+    <string name="text_e998a89272090616" formatted="false">"移除登录设备？"</string>
+    <string name="text_5e34c8c8113eb712" formatted="false">"该账号的登录设备将失去账号连接权限。"</string>
+    <string name="text_b576d21a56113929" formatted="false">"必须使用 HTTPS，且不能包含账号、密码、查询参数或片段。"</string>
+    <string name="text_058d9b757e1aa8b3" formatted="false">"登录账号以连接"</string>
+    <string name="text_336b346e425d17fb" formatted="false">"使用设备 ID 连接账号设备，或通过 IP 直连。"</string>
+    <string name="text_fe64f8d417007a24" formatted="false">"安全重置密码"</string>
+    <string name="text_9b72c2ef3ab47845" formatted="false">"先设置自建账号服务地址，再开始登录。"</string>
+    <string name="text_9b29bf2974157f37" formatted="false">"6 位邮箱验证码"</string>
+    <string name="text_2540cf2f5aa062cd" formatted="false">"禁用此账号？"</string>
+    <string name="text_daf817b844f8bd88" formatted="false">"请输入有效的 HTTPS 地址"</string>
+    <string name="text_d949bcbe1460c13e" formatted="false">"没有可显示的账号。"</string>
+    <string name="text_cd85770df5d13d04" formatted="false">"退出后需要重新验证邮箱才能连接账号设备。"</string>
+    <string name="text_63c73c4730f4473e" formatted="false">"应用"</string>
+    <string name="text_db5ce6a952e22a36" formatted="false">"密码至少 10 个字符，最多 240 字节。"</string>
+    <string name="text_1b3c50766a483148" formatted="false">"密码至少需要 10 个字符"</string>
+    <string name="text_1dfb98a27af3aef2" formatted="false">"自建服务器"</string>
+    <string name="text_c68978537cf3b65c" formatted="false">"当前设备"</string>
+    <string name="text_8473985cac8aa8e0" formatted="false">"验证码无效或已过期，请重新发送。"</string>
+    <string name="text_b6af1a5049fca19d" formatted="false">"退出登录？"</string>
+    <string name="text_dd2967bab81e0550" formatted="false">"添加到白名单"</string>
+    <string name="text_ef69da05a577148e" formatted="false">"当前登录设备"</string>
+    <string name="text_0139e54b9887614d" formatted="false">"设置密码"</string>
+    <string name="text_7867fffad32c880a" formatted="false">"远程协助"</string>
+    <string name="text_7f1f8d534a8289ca" formatted="false">"该邮箱尚未加入注册白名单，请联系管理员。"</string>
+    <string name="text_ef30d2d1a1a62fcf" formatted="false">"管理已登录客户端"</string>
+    <string name="text_72e5f9137420705a" formatted="false">"邮箱验证"</string>
+    <string name="text_4f9ab57abf0baddc" formatted="false">"登录账号以连接，点击打开账号"</string>
+    <string name="text_c1fe411e029b9ed6" formatted="false">"连接这台电脑"</string>
+    <string name="text_38fc93b29ee22ce5" formatted="false">"已登录设备"</string>
+    <string name="text_863971d38f490bed" formatted="false">"使用部署时配置的 HTTPS 账号服务地址。"</string>
+    <string name="text_95b13ce6dd9676dc" formatted="false">"IP 地址或域名"</string>
+    <string name="text_e5cdc827a4525458" formatted="false">"保存服务地址"</string>
+    <string name="text_d9d217b8a8fede24" formatted="false">"请填写自建服务器地址"</string>
+    <string name="text_4cea7b046a5d658e" formatted="false">"请先设置自建账号服务地址。"</string>
+    <string name="text_9228f9aa4c65f957" formatted="false">"需要管理员权限"</string>
+    <string name="text_6a3a650237323a39" formatted="false">"设备列表"</string>
+    <string name="text_bef746ba958f4c35" formatted="false">"账号与设备"</string>
+    <string name="text_311bb313fdeca6aa" formatted="false">"账号"</string>
+    <string name="text_a78a1e4717932956" formatted="false">"允许注册的邮箱"</string>
+    <string name="text_b786daec66cfa0c7" formatted="false">"设置与隐私"</string>
+    <string name="text_ba7203f21bfe3e1f" formatted="false">"登录账号后登记本机身份"</string>
+    <string name="text_3bb7f56c2d7eba28" formatted="false">"此设备将立即退出账号，正在进行的远程会话也会断开。"</string>
+    <string name="text_d3d21191f32e79a5" formatted="false">"处理中…"</string>
+    <string name="text_a926a56e716acdd6" formatted="false">"请输入有效的邮箱地址"</string>
+    <string name="text_2e412e03837f7df0" formatted="false">"邮箱地址"</string>
+    <string name="text_29b1e78f19e76925" formatted="false">"管理员账号"</string>
+    <string name="text_92e634f631f77c06" formatted="false">"邮箱或密码不正确，请检查后重试。"</string>
+    <string name="text_0ad48596c192f33a" formatted="false">"关闭 TURN 中继"</string>
+    <string name="text_30c5a1181b5e0d56" formatted="false">"账号服务地址"</string>
+    <string name="text_dd9c60a43891f822" formatted="false">"验证码已发送，请检查邮箱。"</string>
+    <string name="text_92cde07d5a1281ff" formatted="false">"普通账号"</string>
+    <string name="text_07bb7be04b398e74" formatted="false">"账号登录"</string>
+    <string name="text_9f62277ea2201544" formatted="false">"登录后可查看已绑定设备，并连接账号设备。"</string>
+    <string name="text_426175941e1cd6fe" formatted="false">"账号服务"</string>
+    <string name="text_0dd9124da3955693" formatted="false">"账号与注册权限"</string>
+    <string name="text_788b131a9a0ab06e" formatted="false">"邮箱登录"</string>
+    <string name="text_6aee6a5f51ce82b9" formatted="false">"服务暂不可用"</string>
+    <string name="text_af087bdbb2afd85d" formatted="false">"重新发送验证码（{0} 秒）"</string>
+    <string name="text_e961c3f3e8751109" formatted="false">"移除设备"</string>
+    <string name="text_67025e71dbf10d59" formatted="false">"第 {0} / {1} 页"</string>
+    <string name="text_5fb97f48ef8e6846" formatted="false">"创建你的账号"</string>
+    <string name="text_f48d12cf530a7ffa" formatted="false">"创建账号"</string>
+    <string name="text_5eb350efbf9f7daa" formatted="false">"更换邮箱"</string>
+    <string name="text_f695a4957ad773e3" formatted="false">"登录账号后，这里会列出该账号绑定的远程电脑。"</string>
+    <string name="text_db90edbe0d3f2df8" formatted="false">"这个账号还没有绑定的远程电脑。请在远程电脑上登录同一账号并完成设备绑定。"</string>
+    <string name="text_936067518de3da94" formatted="false">"登录账号以同步远程设备并使用账号连接。"</string>
+    <string name="text_8fa3bed7ad9c3f57" formatted="false">"还没有绑定的远程电脑"</string>
+    <string name="text_fe4954ed774202e2" formatted="false">"登录账号以查看设备"</string>
+    <string name="text_0cce84f2a44d00d2" formatted="false">"账号设备会显示在这里。"</string>
+    <string name="text_7808eb078b9cd228" formatted="false">"请在远程电脑上登录同一账号并完成设备绑定。"</string>
+    <string name="text_1628b59870ffa0a2" formatted="false">"设备 ID"</string>
+    <string name="text_c1f65837307903eb" formatted="false">"未登录"</string>
+    <string name="text_4656fed515ae8f99" formatted="false">"发送验证码"</string>
+    <string name="text_aee88743413144a2" formatted="false">"刷新"</string>
+    <string name="text_1e2df9c3075ae9e4" formatted="false">"登录"</string>
+    <string name="text_8fa7628721a5aedb" formatted="false">"账号列表"</string>
+    <string name="text_eba54690937bc532" formatted="false">"账号管理"</string>
+    <string name="text_e9dce4eec604fc1c" formatted="false">"重新发送验证码"</string>
+    <string name="text_515e9c7cf7b29c98" formatted="false">"新密码"</string>
+    <string name="text_b6c13bfe9a02fbb8" formatted="false">"账号已禁用"</string>
+    <string name="text_9ed73f41f38ec6f1" formatted="false">"禁用账号"</string>
+    <string name="text_3ab8cc15939f3b5c" formatted="false">"退出登录"</string>
+    <string name="text_a621ab606db2a11f" formatted="false">"密码"</string>
+    <string name="text_747b0f9082e6e39a" formatted="false">"返回登录"</string>
+    <string name="text_7f163aa7938db070" formatted="false">"注册白名单"</string>
+    <string name="text_d832a97894fce78b" formatted="false">"忘记密码"</string>
+    <string name="text_7c9691192f1b7340" formatted="false">"继续"</string>
+    <string name="text_e3a32b810bdf1548" formatted="false">"使用邮箱和密码登录。"</string>
+    <string name="text_ce26513e25a67688" formatted="false">"输入邮箱验证码后，即可设置新密码。"</string>
+    <string name="text_2003694b2d4e9695" formatted="false">"收到验证码后，设置密码即可完成注册。"</string>
+    <string name="text_7f98620a54e62e20" formatted="false">"验证邮箱"</string>
+    <string name="text_cb1d977947077d31" formatted="false">"欢迎回来"</string>
+    <string name="text_5a2cac68fd2d63f9" formatted="false">"我的"</string>
 </resources>

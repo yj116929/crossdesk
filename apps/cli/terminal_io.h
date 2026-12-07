@@ -28,7 +28,7 @@ int Redirect(int from, int to);
 int OpenLog(const std::string &path);
 bool WaitReadable(int fd, int timeout_ms);
 void WaitIo(int input_fd, int output_fd, int timeout_ms);
-std::string Password();
+std::string Password(bool allow_empty = false);
 std::string Logs();
 struct TerminalSize {
   int columns = 80, rows = 25, pixel_width = 0, pixel_height = 0;

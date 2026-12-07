@@ -1,6 +1,11 @@
 #include "controller_session.h"
 #include "controller_diagnostics.h"
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -11,6 +16,85 @@
 
 namespace crossdesk {
 using nlohmann::json;
+
+struct ControllerSession::AccountSignalLogin {
+  enum class Phase { Idle, AwaitingChallenge, AwaitingResult, Complete };
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{nullptr, EVP_PKEY_free};
+  std::string assertion;
+  std::string installation_id;
+  std::string public_key;
+  json request;
+  Phase phase = Phase::Idle;
+
+  ~AccountSignalLogin() {
+    if (!assertion.empty()) OPENSSL_cleanse(assertion.data(), assertion.size());
+    if (request.is_object() && request.contains("account_assertion") &&
+        request["account_assertion"].is_string()) {
+      auto& value = request["account_assertion"].get_ref<std::string&>();
+      if (!value.empty()) OPENSSL_cleanse(value.data(), value.size());
+    }
+  }
+  static std::string Hex(const uint8_t* bytes, size_t size) {
+    constexpr char digits[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(size * 2);
+    for (size_t i = 0; i < size; ++i) {
+      result.push_back(digits[bytes[i] >> 4]);
+      result.push_back(digits[bytes[i] & 15]);
+    }
+    return result;
+  }
+  bool Load(json auth) {
+    try {
+      if (!auth.is_object() || auth.size() != 4 ||
+          !auth.at("assertion").is_string() ||
+          !auth.at("installation_id").is_string() ||
+          !auth.at("public_key").is_string() ||
+          !auth.at("private_key").is_string()) return false;
+      assertion = auth.at("assertion").get<std::string>();
+      installation_id = auth.at("installation_id").get<std::string>();
+      public_key = auth.at("public_key").get<std::string>();
+      auto& pem = auth.at("private_key").get_ref<std::string&>();
+      struct Wipe {
+        std::string& value;
+        ~Wipe() { if (!value.empty()) OPENSSL_cleanse(value.data(), value.size()); }
+      } wipe{pem};
+      if (assertion.empty() || assertion.size() > 4096 ||
+          installation_id.size() != 24 ||
+          !std::all_of(installation_id.begin(), installation_id.end(), [](unsigned char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                   (c >= '0' && c <= '9') || c == '-' || c == '_';
+          }) || public_key.size() != 64 || pem.empty() || pem.size() > 8192)
+        return false;
+      if (!std::all_of(public_key.begin(), public_key.end(), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+          })) return false;
+      BIO* bio = BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()));
+      if (!bio) return false;
+      key.reset(PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr));
+      BIO_free(bio);
+      if (!key || EVP_PKEY_base_id(key.get()) != EVP_PKEY_ED25519) return false;
+      std::array<uint8_t, 32> raw_public{};
+      size_t size = raw_public.size();
+      return EVP_PKEY_get_raw_public_key(key.get(), raw_public.data(), &size) == 1 &&
+             size == raw_public.size() && Hex(raw_public.data(), raw_public.size()) == public_key;
+    } catch (const std::exception&) {
+      return false;
+    }
+  }
+  std::string Sign(const std::string& transcript) const {
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    std::array<uint8_t, 64> signature{};
+    size_t size = signature.size();
+    if (!context || EVP_DigestSignInit(context.get(), nullptr, nullptr, nullptr, key.get()) != 1 ||
+        EVP_DigestSign(context.get(), signature.data(), &size,
+            reinterpret_cast<const uint8_t*>(transcript.data()), transcript.size()) != 1 ||
+        size != signature.size()) return {};
+    return Hex(signature.data(), size);
+  }
+};
+
+ControllerSession::ControllerSession() = default;
 ControllerSession::~ControllerSession() { Disconnect(); }
 void ControllerSession::Enqueue(Event e) noexcept {
   try {
@@ -101,24 +185,102 @@ MiniRtcParams ControllerSession::Parameters() {
   p.video_degradation_preference =
       MiniRtcVideoDegradationPreference::MaintainResolution;
   p.on_signal_status = Signal;
+  p.on_signal_exchange = ExchangeSignal;
   p.on_connection_status = Connection;
   p.on_net_status_report = Network;
   p.on_receive_data_buffer = Data;
   p.on_receive_video_frame = Video;
   p.on_receive_encoded_video = EncodedVideo;
   p.on_receive_audio_buffer = Audio;
-  p.user_id = "cli";
+  p.user_id = "";
   p.user_data = this;
   return p;
 }
+int ControllerSession::ExchangeSignal(MiniRtcSignalExchangeStage stage,
+    const char* message, size_t size, char* response, size_t capacity, void* user_data) {
+  auto* session = static_cast<ControllerSession*>(user_data);
+  if (!session || !session->account_login_ || !message) return -1;
+  auto& login = *session->account_login_;
+  const auto output = [&](const json& value) {
+    const auto text = value.dump();
+    if (text.empty() || text.size() > capacity) return -1;
+    std::memcpy(response, text.data(), text.size());
+    return static_cast<int>(text.size());
+  };
+  const auto input = json::parse(message, message + size, nullptr, false);
+  if (input.is_discarded()) return -1;
+  if (stage == MiniRtcSignalExchangeStage::PrepareLogin) {
+    if (login.phase != AccountSignalLogin::Phase::Idle || !login.key) return -1;
+    login.request = input;
+    login.request["user_id"] = "";
+    login.request["device_key"] = {{"version", 1}, {"public_key", login.public_key}};
+    login.request["account_assertion"] = login.assertion;
+    login.request.erase("reconnect_token");
+    login.request.erase("reconnect_version");
+    login.phase = AccountSignalLogin::Phase::AwaitingChallenge;
+    return output(login.request);
+  }
+  const auto type = input.value("type", "");
+  if (type == "login_challenge") {
+    const auto expected_id = "A-" + login.installation_id;
+    if (login.phase != AccountSignalLogin::Phase::AwaitingChallenge ||
+        input.value("user_id", "") != expected_id ||
+        input.value("device_key_version", 0) != 1 ||
+        input.value("password_required", true)) return -1;
+    const auto nonce = input.value("nonce", "");
+    if (nonce.size() != 64 || !std::all_of(nonce.begin(), nonce.end(), [](char c) {
+          return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        })) return -1;
+    auto reply = login.request;
+    reply.erase("account_assertion");
+    reply["user_id"] = expected_id;
+    reply["device_key"] = {{"version", 1}, {"public_key", login.public_key}, {"nonce", nonce}};
+    const auto transcript = json::array({"crossdesk.device-login.v1", expected_id,
+                                         login.public_key, nonce}).dump();
+    const auto signature = login.Sign(transcript);
+    if (signature.empty()) return -1;
+    reply["device_key"]["signature"] = signature;
+    login.phase = AccountSignalLogin::Phase::AwaitingResult;
+    return output(reply);
+  }
+  if (type == "login" && input.value("status", "") == "success") {
+    const auto capabilities = input.value("capabilities", json::array());
+    const auto has = [&](const char* capability) {
+      return capabilities.is_array() &&
+             std::find(capabilities.begin(), capabilities.end(), capability) != capabilities.end();
+    };
+    if (login.phase != AccountSignalLogin::Phase::AwaitingResult ||
+        input.value("user_id", "") != "A-" + login.installation_id ||
+        input.value("device_key_version", 0) != 1 ||
+        input.value("service", "") != "crossdesk-signal-server" ||
+        input.value("api_version", 0) != 1 ||
+        !input.value("account_host_links", false) ||
+        !has("device-key-login-v1") || !has("account-host-links-v1") ||
+        !has("account-assertions-v1") || !has("account-turn-access-v1") ||
+        !has("same-account-passwordless-join-v1")) return -1;
+    login.phase = AccountSignalLogin::Phase::Complete;
+    if (!login.assertion.empty()) OPENSSL_cleanse(login.assertion.data(), login.assertion.size());
+    login.assertion.clear();
+    login.request.erase("account_assertion");
+    login.key.reset();
+  }
+  return 0;
+}
 void ControllerSession::Connect(SessionOptions options, std::string device,
-                                std::string password) {
+                                std::string password, json account_auth) {
   Disconnect();
   if (device.size() != 9 ||
       device.find_first_not_of("0123456789") != std::string::npos)
     throw std::invalid_argument("device ID must contain 9 digits");
   if (password.size() > 256 || password.find('\0') != std::string::npos)
     throw std::invalid_argument("invalid password length or encoding");
+  std::string normalized_host = options.host;
+  std::transform(normalized_host.begin(), normalized_host.end(), normalized_host.begin(),
+                 [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+  while (!normalized_host.empty() && normalized_host.back() == '.')
+    normalized_host.pop_back();
+  if (normalized_host == "api.crossdesk.cn")
+    throw std::invalid_argument("CrossDesk public signaling is not supported; configure a self-hosted server");
   if (options.host.empty() || options.host.size() >= 256 || options.port < 1 ||
       options.port > 65535 || options.log_directory.empty() ||
       options.log_directory.size() >= 256 || options.display < 0 ||
@@ -126,6 +288,9 @@ void ControllerSession::Connect(SessionOptions options, std::string device,
     throw std::invalid_argument(
         "invalid server, log directory or display index");
   options_ = std::move(options);
+  account_login_ = std::make_unique<AccountSignalLogin>();
+  if (!account_login_->Load(std::move(account_auth)))
+    throw std::invalid_argument("account_authentication_required");
   device_ = std::move(device);
   password_ = std::move(password);
   state_ = "registering";
@@ -220,9 +385,9 @@ void ControllerSession::Tick() {
       if (e.code != MiniRtcSignalConnected)
         continue;
       if (state_ == "registering") {
-        if (e.data.size() != 13 || e.data.rfind("cli-", 0) != 0 ||
-            e.data.find_first_not_of("0123456789", 4) != std::string::npos) {
-          Fail("cli_identity_not_supported");
+        if (e.data.size() != 26 || e.data.rfind("A-", 0) != 0 ||
+            e.data.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-", 2) != std::string::npos) {
+          Fail("account_identity_not_supported");
           break;
         }
         client_id_ = e.data;
@@ -359,6 +524,7 @@ void ControllerSession::ClosePeers() {
     MiniRtcLeaveConnection(peer_, device_.c_str());
     MiniRtcDestroyPeer(&peer_);
   }
+  account_login_.reset();
   std::fill(password_.begin(), password_.end(), '\0');
   password_.clear();
 }

@@ -9,7 +9,7 @@
 先克隆源码；已有仓库从根目录执行依赖准备和构建命令：
 
 ```sh
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/yj116929/crossdesk.git
 cd crossdesk
 ./apps/cli/scripts/prepare-deps.sh
 xmake f -y --CROSSDESK_BUILD_DESKTOP=n --CROSSDESK_BUILD_CLI=y --USE_CUDA=n -m release
@@ -37,11 +37,11 @@ crossdesk-cli 123456789 --control
 crossdesk-cli 123456789 --server your-server.example --port 9099
 ```
 
-直接将设备 ID 作为第一个参数即可连接；`crossdesk-cli view <设备ID> [选项]` 保留为兼容别名，支持相同选项。设备 ID 必须是 9 位数字，保留前导零，以上数字仅示例。默认信令地址沿用当前 CrossDesk：`api.crossdesk.cn:9099`。密码从本地终端隐藏输入（POSIX `/dev/tty`、Windows `CONIN$` / `CONOUT$`），不提供密码命令行参数。CLI 不读取、不修改桌面配置。每次连接直接用 `cli` 请求服务端分配临时 `cli-xxxxxxxxx` ID（后缀为 9 位数字），注册、Join 和媒体使用同一个 Peer。CLI 仅作为控制端，不申请普通数字身份或 `C-` 身份，也不保存本机密码或重连凭据。每次启动或重新连接都会申请新的 ID；断开后服务端按 Web 临时身份的规则清理注册记录。
+直接将设备 ID 作为第一个参数即可连接；`crossdesk-cli view <设备ID> [选项]` 保留为兼容别名，支持相同选项。设备 ID 必须是 9 位数字，保留前导零。必须显式填写 `--server` 指向自建信令主机，可用 `--port` 指定端口，没有公共服务器默认值或回退。跨账号目标的访问密码从本地终端隐藏输入（POSIX `/dev/tty`、Windows `CONIN$` / `CONOUT$`），不提供密码命令行参数。同账号已绑定设备可在密码提示处直接按 Enter。账号 API 地址可由 `--account-api-url` 设置，或通过 `CROSSDESK_ACCOUNT_API_URL` 配置。CLI npm 启动器提供邮箱登录、注册、找回密码、设备目录、设备撤销和终端管理员界面，刷新凭据与 Ed25519 安装私钥保存在 OS Keychain。账号访问令牌临近过期时静默续期。每次 ID 连接向信令服务提交短效账号断言，并用同一安装实例的私钥签署 MiniRTC 登录挑战。
 
-需先部署支持 `cli` 注册的新版 crossdesk-server；旧服务端会登录失败，本客户端不会回退为普通设备身份。桥接 `status.client_id` 返回服务端分配的 ID。
+信令服务必须启用阶段 2 账号断言和安装实例授权能力。缺少这些能力或账号服务不可用时，连接会失败关闭，不会使用匿名 CLI 身份回退。桥接 `status.client_id` 返回账号安装实例身份。
 
-流程为创建主控 Peer、注册流 → 以 `cli` 注册 → SignalConnected 返回 `cli-xxxxxxxxx` → Join → Connected → 现有 HostInformation 握手 → 显示器选择、能力协商 → 视频。MiniRtcInit 返回 0 不是远端连接成功。连接总超时默认 30 秒；信令断开后结束本次会话，用户重新连接，不自动循环重试密码。
+流程为创建主控 Peer、账号断言登录 → Ed25519 challenge 签名 → SignalConnected 返回账号安装实例身份 → Join → Connected → 现有 HostInformation 握手 → 显示器选择、能力协商 → 视频。MiniRtcInit 返回 0 不是远端连接成功。连接总超时默认 30 秒；信令断开后结束本次会话，用户重新连接，不自动循环重试密码。
 
 交互界面区分 `MiniRtcConnectionConnecting to server`（连接信令）、`MiniRtcConnectionConnecting to device`（连接设备）、`MiniRtcConnectionConnected, waiting for first frame`（已连接，等待首帧）和 `Displaying`（正在显示）。首帧前显示居中的等待提示及秒数；连接阶段从发起连接计时，首帧等待阶段从连接成功重新计时。首帧完整写入终端后才切换到 `Displaying` 并清除等待提示。已连接但暂时没有画面不会因此判为连接失败，也不代表中继未启用。状态栏右侧为接收视频码率，收到网络统计后显示 `MiniRtcTraversalP2P` 或 `RELAY`，码率按 bps、kbps、Mbps 显示；初始码率为零或很低时仍继续等待视频。
 
@@ -177,7 +177,7 @@ Pi 扩展读取宿主的字符尺寸，并通过宿主终端写入／输入监�
 - `incorrect_password`：重新启动并输入正确密码，不自动重复尝试。
 - `device_not_found` / `device_offline_or_unavailable`：核对 ID、服务端和被控端在线状态。
 - `signaling_login_failed` / `signaling_disconnected`：检查服务器、网络、代理、防火墙；确认服务端已支持 `cli` 注册。
-- `cli_identity_not_supported`：服务端未返回有效的 `cli-` 加 9 位数字的身份，需升级或检查服务端。
+- `account_identity_not_supported`：信令服务未返回账号安装实例身份，需升级或检查自建信令服务的账号授权配置。
 - `tls_certificate_error`：检查证书链、主机名、机器时钟和系统 CA，不关闭验证。
 - `connection_timeout` / `connection_failed`：检查 NAT/TURN 与被控端。TURN 凭据只取服务端下发值。
 - `display_not_available`：换成远端声明的索引；单会话一次只显示一个屏幕。

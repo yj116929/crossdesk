@@ -85,6 +85,20 @@ GuiRuntime::~GuiRuntime() {
   RestoreHostDisplayResolutions(true);
 }
 
+bool GuiRuntime::InitializeAccountSession() {
+  const auto serviceUrl = config_center_->GetAccountServiceUrl();
+  if (!account_session_.Configure(serviceUrl, trusted_devices_.get())) return false;
+  if (account_session_.ServiceUrl().empty()) return true;
+#ifdef __APPLE__
+  // Keychain access can prompt and block while macOS validates the app
+  // signature. Load it only after the GUI event loop is active.
+  return true;
+#else
+  account_session_.LoadPersistentCredential();
+  return true;
+#endif
+}
+
 void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
   const bool mouse = action.type == ControlType::mouse;
   const bool mouse_move = mouse && action.m.flag == MouseFlag::move;
@@ -263,9 +277,13 @@ int GuiRuntime::CreateConnectionPeer() {
   std::string signal_server_ip;
   int signal_server_port;
 
-  if (config_center_->IsSelfHosted()) {
+  {
     signal_server_ip = config_center_->GetSignalServerHost();
     signal_server_port = config_center_->GetSignalServerPort();
+    if (signal_server_ip.empty() || signal_server_port < 1 || signal_server_port > 65535) {
+      LOG_ERROR("Configure a self-hosted signaling server before using ID connections");
+      return -1;
+    }
 
     std::string current_self_hosted_ip = config_center_->GetSignalServerHost();
     bool use_cached_id = false;
@@ -298,11 +316,6 @@ int GuiRuntime::CreateConnectionPeer() {
       LOG_INFO(
           "Using empty id for self-hosted server, server will assign new id");
     }
-  } else {
-    signal_server_ip = config_center_->GetDefaultServerHost();
-    signal_server_port = config_center_->GetDefaultSignalServerPort();
-    settings_.ActivateCachedPublicIdentity();
-    params_.user_id = client_id_with_password_;
   }
 
   const bool self_hosted = config_center_->IsSelfHosted();

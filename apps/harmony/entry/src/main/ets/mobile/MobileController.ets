@@ -7,6 +7,7 @@ import { display, promptAction } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { pasteboard, systemDateTime } from '@kit.BasicServicesKit';
 import { MobileStore, RecentDevice } from './MobileStore';
+import { AccountSession } from './AccountSession';
 import { MobilePlatform, MobileLifecycle } from './MobilePlatform';
 import { AnnouncementInbox, AnnouncementItem, AnnouncementRequest, AnnouncementResponse } from './AnnouncementInbox';
 import { VideoSettings, VideoValues, NetworkStatistics, NetworkReport, RecentPresence, PresenceMessage, asciiKey } from './ControllerModels';
@@ -50,8 +51,11 @@ export class MobileState {
   privacyAvailable: boolean = false;
   modal: string = '';
   notice: string = '';
-  server: string = 'api.crossdesk.cn';
-  port: string = '9099';
+  server: string = '';
+  port: string = '';
+  accountApiUrl: string = '';
+  accountEmail: string = '';
+  accountMessage: string = '';
   remote: string = '';
   password: string = '';
   remember: boolean = false;
@@ -124,6 +128,7 @@ export class MobileState {
 export class MobileController {
   state: MobileState = new MobileState();
   store: MobileStore;
+  readonly account: AccountSession;
   platform: MobilePlatform;
   video: VideoSettings = new VideoSettings();
   private resolutions: RemoteDisplayResolutions = new RemoteDisplayResolutions();
@@ -139,6 +144,7 @@ export class MobileController {
   private foreground: boolean = true;
   private context: common.UIAbilityContext;
   private timer: number = -1;
+  private accountAssertionTimer: number = -1;
   private seconds: number = 0;
   private session: number = 0;
   private connection: number = 0;
@@ -169,10 +175,17 @@ export class MobileController {
   private privacy: string = '';
   constructor(context: common.UIAbilityContext) {
     this.context = context; this.store = new MobileStore(context);
+    this.state.accountApiUrl = this.store.text('accountApiUrl');
+    this.account = new AccountSession(this.store, () => this.accountChanged(), () => this.accountRevoked());
+    this.account.configure(this.state.accountApiUrl);
     this.resolutionStore = new RemoteResolutionStore((key: string) => this.store.text(key, '[]'),
       (key: string, value: string) => this.store.put(key, value));
-    this.state.consent = this.store.flag('consent'); this.state.server = this.store.text('server', 'api.crossdesk.cn');
-    this.state.port = this.store.text('port', '9099'); this.state.remote = this.store.text('lastRemote');
+    this.state.consent = this.store.flag('consent'); this.state.server = this.store.text('server');
+    this.state.port = this.store.text('port');
+    if (this.state.server.trim().toLowerCase().replace(/\.+$/, '') === 'api.crossdesk.cn') {
+      this.state.server = ''; this.state.port = ''; this.store.put('server', ''); this.store.put('port', '');
+    }
+    this.state.remote = this.store.text('lastRemote');
     this.state.relative = this.store.flag('relative', true); this.state.videoPreference = this.store.number('videoPreference', 1);
     this.state.autoLandscape = this.store.flag('autoLandscape', false);
     this.state.fixedPicture = this.store.flag('fixedPicture', false);
@@ -199,6 +212,7 @@ export class MobileController {
         item.id === selected.id && item.revision === selected.revision); };
     MobileLifecycle.foreground = () => this.resume(); MobileLifecycle.background = () => this.background(); MobileLifecycle.destroy = () => this.destroy();
     this.history(); this.timer = setInterval(() => this.poll(), 50);
+    if(this.state.accountApiUrl)this.account.restore().then(()=>this.publishAccountState()).catch(()=>{this.state.accountMessage=tr("账号服务暂不可用，设备授权将保留");});
     if (!this.state.consent) this.state.modal = 'consent'; else this.resume();
   }
   private send(command: Command): void { bridge.mobileCommand(JSON.stringify(command)); }
@@ -217,6 +231,7 @@ export class MobileController {
   }
   resume(): void {
     this.foreground = true; this.platform.resume(); this.syncPrivacy();
+    if (this.state.accountApiUrl && !this.account.signedIn) this.account.restore().then(() => this.publishAccountState()).catch(() => {});
     if (this.state.consent) { this.ensureSignal(); this.send({op: 'verifySignaling', session: this.session}); this.checkLocal(); this.inbox.connect(this.state.signal === 1); }
     else this.state.modal = 'consent';
   }
@@ -225,38 +240,57 @@ export class MobileController {
     this.localVersionRequest = this.remoteVersionRequest = 0; this.checkingLocal = false; this.inbox.connect(false);
     if (!this.state.ready && !this.platform.choosing) { if (this.state.connecting) this.end(''); this.stopSignal(); }
   }
-  destroy(): void { this.foreground = false; this.end(''); this.stopSignal(); this.platform.dispose(); if (this.timer >= 0) clearInterval(this.timer); this.timer = -1; }
+  destroy(): void { this.foreground = false; this.end(''); this.stopSignal(); this.platform.dispose(); if (this.timer >= 0) clearInterval(this.timer); this.timer = -1; if(this.accountAssertionTimer>=0)clearInterval(this.accountAssertionTimer); }
   private async ensureSignal(): Promise<void> {
     if (!this.foreground || !this.state.consent || this.started || this.starting) return;
+    const port = Number(this.state.port);
+    if (!this.state.server.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
+      this.state.signalText = tr("请先配置自建服务器"); this.state.signal = -1; return;
+    }
     this.starting = true; const session = ++this.session, scope = this.scope();
     try {
+      if (!this.account.signedIn) { this.state.signalText = tr("请先登录账号"); this.state.signal = -1; this.state.modal = 'account'; return; }
+      const accountAssertion = await this.account.accountSignalAssertion();
       let identity = await this.store.secret(`identity:${scope}`);
-      const trustKey = await this.store.trustKey();
+      const trustKey = await this.account.signingKey();
       // A public ID alone is not a login credential. Discard legacy incomplete records.
       if (identity && !/^[0-9]{9}@.+$/.test(identity)) { await this.store.removeSecret(`identity:${scope}`); identity = ''; }
       if (session !== this.session || !this.foreground || !this.state.consent) return;
       this.state.signalText = tr("正在连接…"); this.state.signal = 0; this.started = true;
       this.send({ op: 'start', session: session, server: this.state.server, port: Number(this.state.port), identity: identity,
+        accountAssertion: accountAssertion, installationId: this.account.installationId,
         trustKey: trustKey, logs: this.context.cacheDir, certificates: '/etc/security/certificates', directory: this.store.directory,
         previewDirectory: this.store.previewDirectory, version: this.state.version });
+      if(this.accountAssertionTimer>=0)clearInterval(this.accountAssertionTimer);
+      this.accountAssertionTimer=setInterval(()=>{this.account.accountSignalAssertion().then((assertion:string)=>this.send({op:'accountAuth',installationId:this.account.installationId,assertion:assertion})).catch(()=>{});},60000);
       this.joinIfReady();
-    } catch {
+    } catch(error) {
       const reason = tr("安全存储不可用，请解锁设备后重试");
       if (this.state.connecting) this.end(reason);
-      this.state.signalText = reason;
+      this.state.signalText = (error as Error).message || reason;
       this.state.signal = -1;
     } finally { if (session === this.session) this.starting = false; }
   }
   private stopSignal(): void {
     this.session++; this.starting = this.started = false; this.signalGeneration = -1;
+    if(this.accountAssertionTimer>=0)clearInterval(this.accountAssertionTimer);this.accountAssertionTimer=-1;
     this.send({ op: 'stop' }); this.state.signal = -1; this.state.identity = ''; this.state.signalText = tr("未连接");
     this.presence.connect(false, this.now()); this.inbox.connect(false); this.platform.cancelRequests();
     this.localVersionRequest = this.remoteVersionRequest = 0; this.checkingLocal = false;
   }
   reconnect(): void { if (!this.state.consent) { this.state.modal = 'consent'; return; } this.stopSignal(); this.ensureSignal(); }
+  async saveAccountService(value:string):Promise<void>{const url=value.trim().replace(/\/+$/,'');if(url&&!url.startsWith('https://'))throw new Error('请输入 HTTPS 账号服务地址');this.state.accountApiUrl=url;this.store.put('accountApiUrl',url);this.account.configure(url);if(url)await this.account.restore();}
+  private publishAccountState():void{this.state.accountEmail=this.account.user?.email??'';this.state.accountMessage='';}
+  private accountChanged():void{this.publishAccountState();if(this.account.signedIn&&this.foreground&&this.state.consent&&!this.started)this.ensureSignal();else if(!this.account.signedIn&&this.started){this.stopSignal();if(this.state.connecting&&!this.connectingId.includes(':'))this.end(tr("账号登录已失效"));}}
+  private accountRevoked():void{this.state.accountMessage=tr("设备已从账号移除");this.stopSignal();if(this.state.ready||this.state.connecting)this.end(this.state.accountMessage);}
+  async accountLogin(email:string,password:string):Promise<void>{await this.account.login(email,password);this.state.modal='';this.publishAccountState();if(this.foreground&&this.state.consent)this.ensureSignal();}
+  async accountRegisterStart(email:string):Promise<void>{await this.account.registerStart(email);this.state.modal='accountCode';}
+  async accountRegisterComplete(code:string,password:string):Promise<void>{await this.account.registerComplete(code,password);this.state.modal='';this.publishAccountState();if(this.foreground&&this.state.consent)this.ensureSignal();}
+  async accountResetStart(email:string):Promise<boolean>{return await this.account.resetStart(email);}
+  async accountResetComplete(code:string,password:string):Promise<void>{await this.account.resetComplete(code,password);this.state.modal='account';}
   saveSettings(server: string, port: string): void {
     server = server.trim(); const number = Number(port);
-    if (!server || server.length > 253 || /[\s/@?#]/.test(server) || !Number.isInteger(number) || number < 1 || number > 65535) {
+    if (!server || server.length > 253 || /[\s/@?#]/.test(server) || server.toLowerCase().replace(/\.+$/, '') === 'api.crossdesk.cn' || !Number.isInteger(number) || number < 1 || number > 65535) {
       this.toast(tr("请输入有效的服务器地址和端口")); return;
     }
     const changed = server !== this.state.server || port !== this.state.port;
@@ -270,7 +304,7 @@ export class MobileController {
   }
   async pairingInfo(copy: boolean): Promise<void> {
     try {
-      const seed = await this.store.trustKey();
+      const seed = this.account.signedIn ? await this.account.signingKey() : await this.store.trustKey();
       const info = JSON.parse(bridge.mobileTrustInfo(seed, this.state.identity)) as TrustInfo;
       if (!this.foreground || this.state.page !== 'settings') return;
       this.state.trustFingerprint = info.fingerprint.replace(/(.{4})(?!$)/g, '$1 ');
@@ -314,6 +348,7 @@ export class MobileController {
       id = endpoint; this.state.remote = endpoint;
     }
     if (!this.state.consent) { this.state.modal = 'consent'; return; }
+    if (/^[0-9]{9}$/.test(id) && !this.account.signedIn) { this.state.modal='account';this.state.accountMessage=tr("请先登录账号后再进行 ID 连接");return; }
     const epoch = ++this.uiEpoch, scope = this.scope();
     this.passwordLookupEpoch = epoch;
     this.state.password = ''; this.state.notice = '';
@@ -322,6 +357,11 @@ export class MobileController {
     const fingerprint = record?.fingerprint ?? '';
     this.expectedKey = /^[0-9a-f]{64}$/.test(fingerprint) ? fingerprint : '';
     this.state.changedHostKey = false;
+    if (/^[0-9]{9}$/.test(id) && this.account.ownsHostDevice(id)) {
+      this.state.remember = false;
+      this.startConnection('');
+      return;
+    }
     let password = '', notice = '';
     try {
       if (id.includes(':') && bridge.mobileDirectEndpoint(id, true)) {
@@ -345,8 +385,10 @@ export class MobileController {
   private startConnection(password: string, saved: boolean = false): void {
     this.savedCredential = saved;
     if (this.state.connecting || this.state.ready) return;
+    const accountHost = /^[0-9]{9}$/.test(this.state.remote) && this.account.ownsHostDevice(this.state.remote);
     if (!this.state.consent || (!/^[0-9]{9}$/.test(this.state.remote) &&
-        (!bridge.mobileDirectEndpoint(this.state.remote) || !/^[A-Za-z0-9]{6}$/.test(password))) || !password || password.length > 128 || password.includes('@')) { this.toast(tr("请输入有效的访问密码")); return; }
+        (!bridge.mobileDirectEndpoint(this.state.remote) || !/^[A-Za-z0-9]{6}$/.test(password))) ||
+        (!password && !accountHost) || password.length > 128 || password.includes('@')) { this.toast(tr("请输入有效的访问密码")); return; }
     this.joinSent = false; this.connection++; this.connectingId = this.state.remote; this.pendingPassword = password;
     this.resolutionScope = this.scope();
     this.state.deliveryStatus = '';
@@ -506,7 +548,7 @@ export class MobileController {
   }
   sas(): void {
     if (this.state.platform !== 'windows') return;
-    if (!this.serviceAvailable) { this.toast(tr("请在远端启用 CrossDesk 系统服务后重试")); return; }
+    if (!this.serviceAvailable) { this.toast(tr("请在远端启用 PerchDesk 系统服务后重试")); return; }
     this.send({ op: 'sas' });
   }
   async chooseFile(): Promise<void> {

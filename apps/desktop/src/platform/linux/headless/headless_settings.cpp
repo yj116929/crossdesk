@@ -38,7 +38,6 @@ std::vector<ConsoleSetting> GetConsoleSettings(const ConfigCenter& config) {
       {"language", "console_setting_language", languages[language], "system / zh-CN / en-US / ru-RU / zh-Hant / ja / ko / de / fr / es / pt-BR / tr / he"},
       {"codec", "console_setting_codec", codecs[static_cast<int>(config.GetVideoEncodeFormat())], "h264/h265 / av1"},
       {"turn", "console_setting_turn", turn_modes[turn], "off / auto / udp / tcp"},
-      {"self_hosted", "console_setting_self_hosted", OnOff(config.IsSelfHosted()), "on / off"},
       {"server_host", "console_setting_host", config.GetSignalServerHost(), "example.com"},
       {"server_port", "console_setting_port", std::to_string(config.GetSignalServerPort()), "1..65535"},
       {"privacy", "console_setting_privacy", OnOff(config.IsEnablePrivacyScreen()), "on / off"},
@@ -57,7 +56,7 @@ SettingResult ApplyConsoleSetting(ConfigCenter& config, const std::string& key,
     return result;
   }
   const bool network = key == "codec" || key == "turn" ||
-                       key == "self_hosted" || key == "server_host" || key == "server_port";
+                       key == "server_host" || key == "server_port";
   if (network && connection_busy) {
     result.message = "console_settings_busy";
     return result;
@@ -124,13 +123,7 @@ SettingResult ApplyConsoleSetting(ConfigCenter& config, const std::string& key,
     if (!boolean) return result;
     const bool enabled = *boolean;
     canonical = OnOff(enabled);
-    if (key == "self_hosted") {
-      if (enabled && (config.GetSignalServerHost().empty() || config.GetSignalServerPort() <= 0 || config.GetSignalServerPort() > 65535)) {
-        result.message = "console_settings_server_required";
-        return result;
-      }
-      save = [&config, enabled] { return config.SetSelfHosted(enabled); };
-    } else if (key == "privacy") {
+    if (key == "privacy") {
       save = [&config, enabled] { return config.SetPrivacyScreen(enabled); };
       effect = SettingEffect::next_connection;
       message = "console_settings_next_connection";

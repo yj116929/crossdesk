@@ -2,7 +2,7 @@
 
 [项目首页](../README_ZH.md) · [使用指南](USER_GUIDE.md#quick-start) · [IP 直连操作](USER_GUIDE.md#lan-direct) · [GUI 架构](gui-architecture.md)
 
-本文说明桌面客户端的网络拓扑、身份认证、连接协商和传输生命周期。操作步骤与身份迁移见 [连接指南](CONNECTIONS.md)；服务端实现位于独立的 [CrossDesk Server](https://github.com/kunkundi/crossdesk-server) 项目。
+本文说明桌面客户端的网络拓扑、身份认证、连接协商和传输生命周期。操作步骤与身份迁移见 [连接指南](CONNECTIONS.md)；服务端实现位于独立的 [CrossDesk Server](https://github.com/yj116929/crossdesk-server) 项目。
 
 服务器登录和可信设备认证共用本机设备密钥，但分别验证登录身份和远程访问权限。ID 模式的密码验证仍用于授权连接目标设备，详见第 4 节。
 

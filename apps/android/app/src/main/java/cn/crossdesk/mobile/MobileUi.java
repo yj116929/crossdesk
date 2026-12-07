@@ -118,6 +118,13 @@ final class MobileUi {
                     c.drawRoundRect(2,5,22,19,2,2,paint);path(c,3,6,12,13,21,6);break;
                 case "history":
                     c.drawArc(4,4,21,21,215,315,false,paint);path(c,3,4,3,10,9,10);path(c,12,7,12,13,16,15);break;
+                case "devices":
+                    c.drawRoundRect(2,4,16,16,2,2,paint);path(c,6,19,12,19);path(c,9,16,9,19);
+                    c.drawRoundRect(17,8,22,20,1.5f,1.5f,paint);path(c,18.5f,17.5f,20.5f,17.5f);break;
+                case "support":
+                    c.drawRoundRect(2,3,22,17,2,2,paint);path(c,8,17,6,21,13,17);path(c,7,10,11,10);path(c,14,10,17,10);break;
+                case "person":
+                    c.drawCircle(12,7,4,paint);c.drawArc(4,12,20,23,190,160,false,paint);break;
                 case "back":path(c,15,4,7,12,15,20);break;
                 case "refresh":c.drawArc(4,4,20,20,35,310,false,paint);path(c,20,3,20,9,14,9);break;
                 case "close":path(c,6,6,18,18);path(c,18,6,6,18);break;

@@ -4,6 +4,7 @@ import { MobileController, MobileState, RemoteDisplay } from '../mobile/MobileCo
 import { MobileRemoteView } from '../mobile/MobileRemoteView';
 import { MobileTheme, MobileSegment, MobileIcon, MobileIconButton, MobilePrimaryButton } from '../mobile/MobileWidgets';
 import { RecentDevice } from '../mobile/MobileStore';
+import { AccountDevice, AccountHost, AdminAccount } from '../mobile/AccountSession';
 import { AnnouncementItem } from '../mobile/AnnouncementInbox';
 import { AnnouncementSpan, announcementSpans } from '../mobile/AnnouncementText';
 import { util } from '@kit.ArkTS';
@@ -21,7 +22,7 @@ struct Mobile {
   @State private viewHeight: number = 720;
   @State private idFocused: boolean = false;
   @State private serverExpanded: boolean = false;
-  @State private customServer: boolean = false;
+  @State private customServer: boolean = true;
   @State private previewToggle: boolean = false;
   @State private privacyText: string = '';
   @State private editingServer: string = '';
@@ -32,6 +33,13 @@ struct Mobile {
   @State private recentDraft: string = '';
   @State private selectedGroups: string[] = [];
   @State private groupToDelete: string = '';
+  @State private accountEmail: string = '';
+  @State private accountPassword: string = '';
+  @State private accountCode: string = '';
+  @State private accountAdminEmail: string = '';
+  @State private accountBusy: boolean = false;
+  @State private accountAuthMode: string = 'login';
+  @State private accountApiDraft: string = '';
   private groupDeleteScope: string = '';
   @State private refreshing: boolean = false;
   @State private licenses: LicenseComponent[] = [];
@@ -60,7 +68,7 @@ struct Mobile {
   private navigate(page: string): void {
     if (page === 'settings') {
       this.editingServer = this.state.server; this.editingPort = this.state.port;
-      this.customServer = this.state.server !== 'api.crossdesk.cn' || this.state.port !== '9099';
+      this.customServer = true;
       this.previewToggle = this.state.previews;
     }
     this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseInOut }, () => this.controller?.navigate(page));
@@ -75,7 +83,7 @@ struct Mobile {
   private title(): string {
     switch (this.state.page) {
       case 'settings': return tr("设置"); case 'privacy': return tr("隐私与授权");
-      case 'about': return tr("关于 CrossDesk"); case 'licenses': return tr("开源组件"); case 'component': return this.component?.name ?? '';
+      case 'about': return tr("关于 PerchDesk"); case 'licenses': return tr("开源组件"); case 'component': return this.component?.name ?? '';
       case 'source': return tr("源码与构建说明"); case 'announcements': return tr("通知公告"); case 'announcement': return tr("公告详情");
       case 'document': return this.state.documentTitle; default: return '';
     }
@@ -404,16 +412,9 @@ struct Mobile {
       }.padding({ left: 16, right: 16, top: 4, bottom: 4 }).width('100%').backgroundColor(Color.White)
         .borderRadius(26).border({ width: 0.5, color: MobileTheme.line })
       Column() {
-        this.SettingRow(tr("服务器"), this.customServer ? tr("自定义") : tr("默认"), () => this.serverExpanded = !this.serverExpanded)
+        this.SettingRow(tr("自建服务器"), this.state.server ? `${this.state.server}:${this.state.port}` : tr("未配置"), () => this.serverExpanded = !this.serverExpanded)
         if (this.serverExpanded) {
           this.Rule()
-          Row() {
-            Text(tr("使用自定义服务器")).fontSize(16).fontColor(MobileTheme.ink).layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: this.customServer }).selectedColor(MobileTheme.green).onChange((value: boolean) => {
-              this.customServer = value;
-              if (!value) { this.editingServer = 'api.crossdesk.cn'; this.editingPort = '9099'; this.controller?.saveSettings(this.editingServer, this.editingPort); }
-            }).accessibilityText(tr("使用自定义服务器"))
-          }.padding({ left: 16, right: 16, top: 8, bottom: 8 }).width('100%')
           if (this.customServer) {
             Column({ space: 8 }) {
               TextInput({ text: this.editingServer, placeholder: tr("服务器地址") }).fontSize(17).height(48).borderRadius(12)
@@ -425,6 +426,21 @@ struct Mobile {
           }
         }
       }.width('100%').backgroundColor(Color.White).borderRadius(26).clip(true).border({ width: 0.5, color: MobileTheme.line }).margin({ top: 28 })
+      Column() {
+        this.SectionTitle("账号")
+        Column({ space: 8 }) {
+          TextInput({ text: this.state.accountApiUrl, placeholder: '账号服务 HTTPS 地址' }).fontSize(16).height(46).borderRadius(12)
+            .backgroundColor(MobileTheme.background).onChange((value: string) => { this.state.accountApiUrl = value; })
+          this.Action('保存账号服务地址', () => this.controller?.saveAccountService(this.state.accountApiUrl).catch((error: Error) => this.controller?.toast(error.message)))
+          if (this.state.accountEmail) {
+            Text(this.state.accountEmail).fontSize(14).fontColor(MobileTheme.secondary).width('100%')
+            this.Action('账号设备', () => this.state.modal = 'accountDevices')
+            if (this.controller?.account.user?.admin) { this.Action('账号管理', () => this.state.modal = 'accountAdmin') }
+            this.Action('退出登录', () => this.controller?.account.logout().catch(() => {}), true)
+          } else { this.Action('登录 / 注册 / 找回密码', () => { this.accountAuthMode = 'login'; this.state.modal = 'account'; }) }
+          if (this.state.accountMessage) { Text(this.state.accountMessage).fontSize(13).fontColor(MobileTheme.red).width('100%') }
+        }.padding(12).width('100%').backgroundColor(Color.White).borderRadius(26).border({ width: 0.5, color: MobileTheme.line })
+      }.width('100%').margin({ top: 24 })
       Text(this.state.identity ? tr("本机 ID  {0}", [String(this.formatId(this.state.identity))]) : this.state.signalText).fontSize(12).fontColor(MobileTheme.secondary)
         .textAlign(TextAlign.Center).padding({ left: 16, right: 16, top: 12 }).width('100%').copyOption(CopyOptions.LocalDevice)
       Text(tr("本设备仅作为控制端使用，无访问密码")).fontSize(12).fontColor(MobileTheme.secondary)
@@ -473,7 +489,7 @@ struct Mobile {
     Column() {
       Column() {
         this.ValueRow(tr("版本"), this.state.version)
-        if (this.state.update) { this.Rule(); this.SettingRow(tr("新版本可用"), `v${this.state.update}`, () => this.controller?.platform.openLink('https://crossdesk.cn')) }
+        if (this.state.update) { this.Rule(); this.SettingRow(tr("新版本可用"), `v${this.state.update}`, () => this.controller?.platform.openLink('https://github.com/yj116929/crossdesk/releases/latest')) }
         if (this.state.updateStatus) { this.Footer(this.state.updateStatus) }
         this.Rule()
         this.Action(tr("检查更新"), () => this.controller?.checkLocal(true))
@@ -808,12 +824,119 @@ struct Mobile {
     }
   }
   @Builder
+  AccountSheet() {
+    Scroll() {
+      Column({ space: 10 }) {
+        this.SheetHeader('邮箱账号')
+        Row({ space: 8 }) {
+          Button('登录').layoutWeight(1).onClick(() => this.accountAuthMode = 'login')
+          Button('注册').layoutWeight(1).onClick(() => this.accountAuthMode = 'register')
+          Button('找回密码').layoutWeight(1).onClick(() => this.accountAuthMode = 'reset')
+        }.width('100%')
+        TextInput({ text: this.accountEmail, placeholder: '邮箱地址' }).type(InputType.Email).height(48).onChange((value: string) => this.accountEmail = value)
+        if (this.accountAuthMode === 'login') {
+          TextInput({ text: this.accountPassword, placeholder: '密码' }).type(InputType.Password).height(48).onChange((value: string) => this.accountPassword = value)
+        }
+        if (this.state.accountMessage) { Text(this.state.accountMessage).fontColor(MobileTheme.red).width('100%') }
+        this.Action(this.accountBusy ? '处理中…' : this.accountAuthMode === 'login' ? '登录' : this.accountAuthMode === 'register' ? '发送注册验证码' : '发送找回验证码', () => {
+          if (this.accountBusy) return;
+          this.accountBusy = true; this.state.accountMessage = '';
+          const mode = this.accountAuthMode;
+          const task = mode === 'login' ? this.controller?.accountLogin(this.accountEmail, this.accountPassword) :
+            mode === 'register' ? this.controller?.accountRegisterStart(this.accountEmail) : this.controller?.accountResetStart(this.accountEmail).then((sent: boolean) => {
+              if (!sent) this.state.accountMessage = '如果邮箱对应可用账号，验证码将发送到该邮箱。';
+              else this.state.modal = 'accountCode';
+            });
+          Promise.resolve(task).then(() => {
+            if (mode === 'register') this.state.modal = 'accountCode';
+            else if (mode === 'login') this.state.modal = '';
+          }).catch((error: Error) => { this.state.accountMessage = error.message; }).finally(() => this.accountBusy = false);
+        })
+        this.Action('取消', () => this.dismissModal())
+      }.padding(20).width('100%')
+    }.scrollBar(BarState.Off).width(Math.min(440, this.viewWidth - 40)).constraintSize({ maxHeight: this.viewHeight * 0.85 })
+      .backgroundColor(Color.White).borderRadius(24)
+  }
+  @Builder
+  AccountCodeSheet() {
+    Column({ space: 10 }) {
+      this.SheetHeader('验证邮箱')
+      TextInput({ text: this.accountCode, placeholder: '邮箱验证码' }).type(InputType.Number).height(48).onChange((value: string) => this.accountCode = value)
+      if (this.accountAuthMode !== 'login') {
+        TextInput({ text: this.accountPassword, placeholder: this.accountAuthMode === 'register' ? '设置密码' : '新密码' }).type(InputType.Password).height(48).onChange((value: string) => this.accountPassword = value)
+      }
+      if (this.state.accountMessage) { Text(this.state.accountMessage).fontColor(MobileTheme.red).width('100%') }
+      this.Action(this.accountBusy ? '处理中…' : this.accountAuthMode === 'reset' ? '重置密码' : '完成注册', () => {
+        if (this.accountBusy) return;
+        this.accountBusy = true; this.state.accountMessage = '';
+        const task = this.accountAuthMode === 'register' ? this.controller?.accountRegisterComplete(this.accountCode, this.accountPassword) :
+          this.controller?.accountResetComplete(this.accountCode, this.accountPassword);
+        Promise.resolve(task).catch((error: Error) => { this.state.accountMessage = error.message; }).finally(() => this.accountBusy = false);
+      })
+      this.Action('取消', () => this.dismissModal())
+    }.padding(20).width(Math.min(440, this.viewWidth - 40)).backgroundColor(Color.White).borderRadius(24)
+  }
+  @Builder
+  AccountDevicesSheet() {
+    Scroll() {
+      Column({ space: 10 }) {
+        this.SheetHeader('账号设备', this.state.accountEmail)
+        ForEach(this.controller?.account.devices ?? [], (installation: AccountDevice) => {
+          Column({ space: 6 }) {
+            Row() {
+              Text(`${installation.name || installation.platform}${installation.current ? ' · 当前设备' : ''}`).fontWeight(600).layoutWeight(1)
+              Button('移除').fontColor(MobileTheme.red).onClick(() => {
+                this.controller?.account.removeInstallation(installation.installationId).catch((error: Error) => { this.state.accountMessage = error.message; });
+              })
+            }
+            ForEach(installation.hosts, (host: AccountHost) => {
+              Text(`${host.id} · ${host.online ? '在线' : '离线'} · ${host.platform}`).fontSize(13).fontColor(MobileTheme.secondary).width('100%')
+            }, (host: AccountHost) => host.id)
+          }.padding(12).width('100%').backgroundColor(MobileTheme.background).borderRadius(12)
+        }, (installation: AccountDevice) => installation.installationId)
+        this.Action('完成', () => this.dismissModal())
+      }.padding(18).width('100%')
+    }.scrollBar(BarState.Off).width(Math.min(500, this.viewWidth - 32)).constraintSize({ maxHeight: this.viewHeight * 0.85 }).backgroundColor(Color.White).borderRadius(24)
+  }
+  @Builder
+  AccountAdminSheet() {
+    Scroll() {
+      Column({ space: 10 }) {
+        this.SheetHeader('账号管理')
+        Row({ space: 8 }) {
+          TextInput({ text: this.accountAdminEmail, placeholder: '添加注册邮箱' }).type(InputType.Email).layoutWeight(1).height(44).onChange((value: string) => this.accountAdminEmail = value)
+          Button('添加').onClick(() => this.controller?.account.allowEmail(this.accountAdminEmail, true).then(() => this.accountAdminEmail = '').catch((error: Error) => this.state.accountMessage = error.message))
+        }.width('100%')
+        ForEach(this.controller?.account.registrationEmails ?? [], (email: string) => {
+          Row() { Text(email).layoutWeight(1); Button('移除').fontColor(MobileTheme.red).onClick(() => this.controller?.account.allowEmail(email, false).catch((error: Error) => this.state.accountMessage = error.message)) }.width('100%')
+        }, (email: string) => email)
+        ForEach(this.controller?.account.accounts ?? [], (account: AdminAccount) => {
+          Column({ space: 6 }) {
+            Text(`${account.email} · ${account.disabled ? '已禁用' : '正常'}`).width('100%')
+            this.SettingsToggle('TURN 中继权限', account.turnAccess, '', (value: boolean) => this.controller?.account.setTurnAccess(account.accountId, value).catch((error: Error) => this.state.accountMessage = error.message))
+            if (!account.disabled && account.accountId !== this.controller?.account.user?.id) { Button('禁用账号').fontColor(MobileTheme.red).onClick(() => this.controller?.account.disableAccount(account.accountId).catch((error: Error) => this.state.accountMessage = error.message)) }
+          }.padding(10).width('100%').backgroundColor(MobileTheme.background).borderRadius(12)
+        }, (account: AdminAccount) => account.accountId)
+        Row() {
+          Button('上一页').onClick(() => this.controller?.account.adminPageLoad(this.controller.account.adminPage - 1).catch((error: Error) => this.state.accountMessage = error.message))
+          Text(`${this.controller?.account.adminPage ?? 1} / ${this.controller?.account.adminPages ?? 1}`).layoutWeight(1).textAlign(TextAlign.Center)
+          Button('下一页').onClick(() => this.controller?.account.adminPageLoad(this.controller.account.adminPage + 1).catch((error: Error) => this.state.accountMessage = error.message))
+        }.width('100%')
+        this.Action('完成', () => this.dismissModal())
+      }.padding(18).width('100%')
+    }.scrollBar(BarState.Off).width(Math.min(560, this.viewWidth - 32)).constraintSize({ maxHeight: this.viewHeight * 0.9 }).backgroundColor(Color.White).borderRadius(24)
+  }
+  @Builder
   Modal() {
     Stack({ alignContent: this.viewWidth < 600 && (this.state.modal === 'password' || this.state.modal === 'consent') ? Alignment.Bottom : Alignment.Center }) {
       Column() {}.width('100%').height('100%').backgroundColor(this.state.modal === 'connecting' ? '#14000000' : '#38000000')
         .onClick(() => { if (this.state.modal !== 'consent' && this.state.modal !== 'connecting') this.dismissModal(); })
       if (this.state.modal === 'password') { this.PasswordSheet() }
       else if (this.state.modal === 'consent') { this.ConsentSheet() }
+      else if (this.state.modal === 'account') { this.AccountSheet() }
+      else if (this.state.modal === 'accountCode') { this.AccountCodeSheet() }
+      else if (this.state.modal === 'accountDevices') { this.AccountDevicesSheet() }
+      else if (this.state.modal === 'accountAdmin') { this.AccountAdminSheet() }
       else {
         Scroll() { Column() { this.DialogBody() }.width('100%') }
           .width(Math.min(this.state.modal === 'connecting' ? 292 : 420, this.viewWidth - 40)).constraintSize({ maxHeight: this.viewHeight * 0.9 })

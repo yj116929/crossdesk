@@ -16,7 +16,7 @@ import android.util.Log;
 /** Foreground fallback for a user-started RTC session when native PiP is unavailable. */
 public final class RemoteSessionService extends Service {
     private static final String CHANNEL = "remote_connection";
-    private static final String STOP = "cn.crossdesk.mobile.STOP_REMOTE_SESSION";
+    private static final String STOP = "top.pigperch.perchdesk.STOP_REMOTE_SESSION";
     private static final int NOTIFICATION = 41;
     private static BackgroundSession current;
     private static RemoteSessionService running;
@@ -80,7 +80,7 @@ public final class RemoteSessionService extends Service {
                 .setData(android.net.Uri.parse("crossdesk-session:" + owned.token)).putExtra("session", owned.token);
         PendingIntent stop = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_remote_session)
-                .setContentTitle(L10n.tr("CrossDesk 远程连接"))
+                .setContentTitle(L10n.tr("PerchDesk 远程连接"))
                 .setContentText(owned.background ? L10n.tr("后台保持连接，点按返回远程桌面") : L10n.tr("已启用后台保活，切换应用可继续保持连接"))
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
                 .setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_PRIVATE)

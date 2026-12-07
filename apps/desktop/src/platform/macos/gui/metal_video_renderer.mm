@@ -92,7 +92,7 @@
 }
 
 - (instancetype)initWithWindow:(NSWindow*)window {
-  NSString* title = window.title.length > 0 ? window.title : @"CrossDesk";
+  NSString* title = window.title.length > 0 ? window.title : @"PerchDesk";
   NSFont* font = [NSFont boldSystemFontOfSize:13.0];
   const CGFloat text_width =
       ceil([title sizeWithAttributes:@{NSFontAttributeName : font}].width);

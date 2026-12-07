@@ -693,7 +693,7 @@ export struct MobileRemoteView {
       if (this.showMouseBar()) { this.MouseBar() }
       if (this.menu) { this.Menu() }
       Stack() {
-        Image($r('app.media.mobile_brand')).width(46).height(46).objectFit(ImageFit.Cover).borderRadius(23).draggable(false).hitTestBehavior(HitTestMode.None)
+        Image($r('app.media.mobile_brand')).width(46).height(46).objectFit(ImageFit.Cover).backgroundColor('#0A3F2B').borderRadius(23).draggable(false).hitTestBehavior(HitTestMode.None)
       }.width(orbSize).height(orbSize).backgroundColor('#F5F5F7').borderRadius(orbSize / 2).shadow({ radius: 14, color: '#33000000', offsetY: 4 })
         .position({ x: this.orbX(), y: this.orbY })
         .translate({ x: this.orbIdle ? (this.orbDockedLeft ? -orbSize / 2 : orbSize / 2) : 0 })

@@ -84,6 +84,9 @@ public class AppUpdateCheckerTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
                 ((Dialog)field(activity, "privacyDialog")).dismiss();
+                View remoteTab=findDescription(activity.getWindow().getDecorView(),L10n.tr("远程协助"));
+                assertNotNull(remoteTab);
+                remoteTab.performClick();
                 List<Consumer<byte[]>> replies = new ArrayList<>();
                 AppUpdateChecker checker = new AppUpdateChecker("1.6.0",
                         reply -> { replies.add(reply); return () -> {}; },
@@ -175,6 +178,19 @@ public class AppUpdateCheckerTest {
         if (view instanceof ViewGroup) for (int i = 0; i < ((ViewGroup)view).getChildCount(); i++) {
             TextView found = findText(((ViewGroup)view).getChildAt(i), text);
             if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static View findDescription(View view,String description){
+        CharSequence actual=view.getContentDescription();
+        if(actual!=null&&description.contentEquals(actual))return view;
+        if(view instanceof ViewGroup){
+            ViewGroup parent=(ViewGroup)view;
+            for(int index=0;index<parent.getChildCount();index++){
+                View found=findDescription(parent.getChildAt(index),description);
+                if(found!=null)return found;
+            }
         }
         return null;
     }

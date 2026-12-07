@@ -273,6 +273,7 @@ void GuiRuntime::HandleScreenLock() {
 int GuiRuntime::RequestSingleDevicePresence(const std::string& remote_id,
                                             const char* password,
                                             bool remember_password) {
+  if (!account_session_.IdConnectionsAllowed()) return -1;
   if (!signal_connected_ || !peer_) {
     return -1;
   }
@@ -321,6 +322,7 @@ bool GuiRuntime::CanRegisterDevice() {
 }
 
 int GuiRuntime::ForceSignalReconnect(bool register_device) {
+  if (register_device && !account_session_.IdConnectionsAllowed()) return -1;
   if (!peer_) {
     LOG_WARN("Signal reconnect requested with no connection peer");
     return -1;
@@ -661,6 +663,12 @@ std::shared_ptr<GuiRuntime::RemoteSession> GuiRuntime::FindRemoteSession(
 int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
                           bool remember_password, bool bypass_presence_check,
                           bool background) {
+  if (!account_session_.IdConnectionsAllowed()) return -1;
+  const bool account_authorized_target =
+      account_session_.OwnsHostDevice(remote_id);
+  const char* requested_password = account_authorized_target ? "" : password;
+  const bool effective_remember_password =
+      account_authorized_target ? false : remember_password;
   // Do not recreate a failed peer or send another probe during a server cooldown.
   if (const auto current = FindRemoteSession(remote_id);
       current && current->connection_auth_.Get().retry_after > 0) {
@@ -670,19 +678,19 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
     return 0;
   }
   if (session_cleanup_tasks_.count(remote_id)) {
-    pending_reconnects_[remote_id] = {password ? password : "",
-                                      remember_password, background};
+    pending_reconnects_[remote_id] = {requested_password ? requested_password : "",
+                                      effective_remember_password, background};
     LOG_INFO("Reconnect queued until previous peer is destroyed");
     return 0;
   }
   // Wall requests, including deferred reconnects, must not replace the single
   // interactive presence probe. Join reports availability for each session.
-  if (!background && !bypass_presence_check && !DetachedHostFrontend() && (!password || !*password) &&
+  if (!background && !bypass_presence_check && !DetachedHostFrontend() && (!requested_password || !*requested_password) &&
       !device_presence_cache_.IsOnline(remote_id)) {
-    int ret = RequestSingleDevicePresence(remote_id, password,
-                                          remember_password);
+    int ret = RequestSingleDevicePresence(remote_id, requested_password,
+                                          effective_remember_password);
     if (ret != 0 && DetachedHostFrontend()) {
-      return ConnectTo(remote_id, password, remember_password, true);
+      return ConnectTo(remote_id, requested_password, effective_remember_password, true);
     }
     if (ret != 0) {
       offline_warning_text_ =
@@ -725,11 +733,12 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
           status == MiniRtcConnectionStatus::MiniRtcConnectionClosed) {
         // The recreated session starts with an empty password; callers that
         // pass none expect the one stored by the previous attempt to be reused.
-        const bool keep_stored_password = !password || !*password;
+        const bool keep_stored_password = !account_authorized_target &&
+            (!requested_password || !*requested_password);
         pending_reconnects_[remote_id] = {
             keep_stored_password ? std::string(stale->remote_password_)
-                                 : std::string(password),
-            remember_password, background};
+                                 : std::string(requested_password ? requested_password : ""),
+            effective_remember_password, background};
         CloseRemoteSession(stale);
         LOG_INFO("Reconnecting after terminal peer status {}",
                  static_cast<int>(status));
@@ -813,16 +822,20 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
   if (!props->connection_established_) {
     if (!background) show_connection_status_window_ = true;
 
-    props->remember_password_ = remember_password;
-    if (password && *password &&
-        strcmp(password, props->remote_password_) != 0) {
-      strncpy(props->remote_password_, password,
+    props->remember_password_ = effective_remember_password;
+    if (account_authorized_target) {
+      std::memset(props->remote_password_, 0, sizeof(props->remote_password_));
+    } else if (requested_password && *requested_password &&
+        strcmp(requested_password, props->remote_password_) != 0) {
+      strncpy(props->remote_password_, requested_password,
               sizeof(props->remote_password_) - 1);
       props->remote_password_[sizeof(props->remote_password_) - 1] = '\0';
     }
 
     // Ask locally before Join; an empty-password round trip is no longer needed.
-    if (!props->connection_auth_.Begin(props->remote_password_)) {
+    if (!props->connection_auth_.Begin(props->remote_password_,
+            ConnectionAuthState::Clock::now(),
+            account_session_.OwnsHostDevice(remote_id))) {
       props->rejoin_ = false;
       return 0;
     }

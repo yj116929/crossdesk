@@ -77,6 +77,9 @@ struct ContentView: View {
                 .presentationDragIndicator(.hidden)
                 .interactiveDismissDisabled()
         }
+        .sheet(isPresented: $session.accountLoginRequested) {
+            MobileAccountAuthSheet(session: session)
+        }
         .alert(NSLocalizedString("连接提示", comment: ""), isPresented: Binding(
             get: { session.connectionFailureMessage != nil },
             set: { if !$0 { session.dismissConnectionFailure() } }
@@ -707,6 +710,12 @@ private struct ConnectionHomeView: View {
         }
         remoteIDFocused = false
         guard let target = session.connectionTarget(trimmed) else { return }
+        if target.range(of: "^[0-9]{9}$", options: .regularExpression) != nil,
+           session.account.ownsHostDevice(target) {
+            session.remoteID = target
+            session.connect(password: "", rememberPassword: false)
+            return
+        }
         if replacement == nil, CrossDeskRTCBridge.isDomainEndpoint(target),
            let saved = session.savedCredential(for: target) {
             session.remoteID = target
@@ -1112,10 +1121,12 @@ private struct ServerSettingsView: View {
     @EnvironmentObject private var appUpdates: AppUpdateChecker
     @ObservedObject var session: RemoteSessionModel
     @State private var serverConfigurationExpanded = false
-    @State private var usesCustomServer: Bool
     @State private var customServerHost: String
     @State private var customServerPort: String
+    @State private var accountServiceURL: String
     @State private var serverConfigurationError: String?
+    @State private var accountAuthPresented = false
+    @State private var accountAdminPresented = false
     @FocusState private var focusedServerField: ServerField?
 
     @State private var toggleHelp: String?
@@ -1145,9 +1156,10 @@ private struct ServerSettingsView: View {
     init(session: RemoteSessionModel) {
         self.session = session
         let server = session.customServer
-        _usesCustomServer = State(initialValue: server != nil)
-        _customServerHost = State(initialValue: server?.host ?? "")
-        _customServerPort = State(initialValue: server.map { String($0.signalPort) } ?? "")
+        _customServerHost = State(initialValue: server.host)
+        _customServerPort = State(initialValue: String(server.signalPort))
+        let accountServiceURL = UserDefaults.standard.string(forKey: "crossdesk.mobile.account-service") ?? ""
+        _accountServiceURL = State(initialValue: accountServiceURL.isEmpty || accountServiceURL == "https://110.40.177.207" ? "https://remote.pigperch.top" : accountServiceURL)
     }
 
     var body: some View {
@@ -1202,34 +1214,74 @@ private struct ServerSettingsView: View {
                 settingsToggle(NSLocalizedString("连接建立后锁定横屏", comment: ""), isOn: $session.autoLandscape,
                                help: NSLocalizedString("默认关闭。开启后，iPhone 连接时进入并保持横屏；关闭时跟随设备方向。iPad 不受影响。", comment: ""))
             }
+            Section("账号") {
+                TextField("账号服务 HTTPS 地址", text: $accountServiceURL)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                Button("保存账号服务地址") { session.setAccountServiceURL(accountServiceURL) }
+                if let user = session.account.user {
+                    Text(user.email).font(.subheadline)
+                    ForEach(Array(session.account.devices.enumerated()), id: \.offset) { item in
+                        let device = item.element
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(device.string("name").isEmpty ? device.string("platform") : device.string("name"))
+                                if device["current"] as? Bool == true { Text("当前设备").foregroundStyle(.secondary) }
+                                Spacer()
+                                Button("移除", role: .destructive) {
+                                    let id = device.string("installationId")
+                                    DispatchQueue.global(qos: .userInitiated).async {
+                                        do { try session.account.removeInstallation(id) }
+                                        catch { DispatchQueue.main.async { session.presentAccountFailure(error) } }
+                                    }
+                                }
+                            }
+                            ForEach(device.array("hosts").indices, id: \.self) { index in
+                                let host = device.array("hosts")[index]
+                                Text("\(host.string("id")) · \((host["online"] as? Bool == true) ? "在线" : "离线")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Button("刷新设备") {
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            do { try session.account.reload() }
+                            catch { DispatchQueue.main.async { session.presentAccountFailure(error) } }
+                        }
+                    }
+                    if user.admin { Button("账号管理") { accountAdminPresented = true } }
+                    Button("退出登录", role: .destructive) {
+                        DispatchQueue.global(qos: .userInitiated).async { session.account.logout() }
+                    }
+                } else {
+                    Button("登录 / 注册 / 找回密码") { accountAuthPresented = true }
+                    Text("当前状态：未登录").foregroundStyle(.secondary)
+                }
+            }.id(session.accountRevision)
             Section {
                 DisclosureGroup(isExpanded: $serverConfigurationExpanded) {
-                    Toggle(NSLocalizedString("使用自定义服务器", comment: ""), isOn: $usesCustomServer)
-                    if usesCustomServer {
-                        LabeledContent(NSLocalizedString("地址", comment: "")) {
-                            TextField(NSLocalizedString("填写服务器地址", comment: ""), text: $customServerHost)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .multilineTextAlignment(.trailing)
-                                .focused($focusedServerField, equals: .host)
-                                .submitLabel(.next)
-                                .onSubmit { focusedServerField = .port }
-                                .accessibilityLabel(NSLocalizedString("服务器地址", comment: ""))
-                        }
-                        LabeledContent(NSLocalizedString("端口", comment: "")) {
-                            TextField(NSLocalizedString("填写端口", comment: ""), text: $customServerPort)
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .focused($focusedServerField, equals: .port)
-                                .accessibilityLabel(NSLocalizedString("服务器端口", comment: ""))
-                        }
+                    LabeledContent(NSLocalizedString("地址", comment: "")) {
+                        TextField(NSLocalizedString("填写服务器地址", comment: ""), text: $customServerHost)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .multilineTextAlignment(.trailing)
+                            .focused($focusedServerField, equals: .host)
+                            .submitLabel(.next)
+                            .onSubmit { focusedServerField = .port }
+                            .accessibilityLabel(NSLocalizedString("服务器地址", comment: ""))
+                    }
+                    LabeledContent(NSLocalizedString("端口", comment: "")) {
+                        TextField(NSLocalizedString("填写端口", comment: ""), text: $customServerPort)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .focused($focusedServerField, equals: .port)
+                            .accessibilityLabel(NSLocalizedString("服务器端口", comment: ""))
                     }
                 } label: {
                     HStack {
-                        Text(NSLocalizedString("服务器", comment: ""))
+                        Text(NSLocalizedString("自建服务器", comment: ""))
                         Spacer()
-                        Text(usesCustomServer ? NSLocalizedString("自定义", comment: "") : NSLocalizedString("默认", comment: ""))
+                        Text(customServerAddressText)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -1287,6 +1339,8 @@ private struct ServerSettingsView: View {
         .navigationTitle(NSLocalizedString("设置", comment: ""))
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
+        .sheet(isPresented: $accountAuthPresented) { MobileAccountAuthSheet(session: session) }
+        .sheet(isPresented: $accountAdminPresented) { MobileAccountAdminSheet(session: session) }
         .background {
             KeyboardDismissTapView {
                 focusedServerField = nil
@@ -1298,9 +1352,6 @@ private struct ServerSettingsView: View {
                 focusedServerField = nil
                 validateAndApplyServerConfiguration()
             }
-        }
-        .onValueChange(of: usesCustomServer) { isCustom in
-            if !isCustom { useDefaultServer() }
         }
         .onValueChange(of: focusedServerField) { field in
             if field == nil { validateAndApplyServerConfiguration() }
@@ -1320,29 +1371,185 @@ private struct ServerSettingsView: View {
         }
     }
 
-    private func useDefaultServer() {
-        serverConfigurationError = nil
-        focusedServerField = nil
-        customServerHost = ""
-        customServerPort = ""
-        session.setCustomServer(nil)
+    private var customServerAddressText: String {
+        let host = session.customServer.host
+        guard !host.isEmpty else { return NSLocalizedString("未配置", comment: "") }
+        return "(host):(session.customServer.signalPort)"
     }
 
     private func validateAndApplyServerConfiguration() {
-        guard usesCustomServer else { return }
         let host = customServerHost.trimmingCharacters(in: .whitespacesAndNewlines)
         let port = customServerPort.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !SignalServerConfiguration.isCrossDeskPublicHost(host) else {
+            serverConfigurationError = NSLocalizedString("请填写自建服务器地址", comment: "")
+            return
+        }
         guard !host.isEmpty else {
-            serverConfigurationError = NSLocalizedString("请输入服务器地址，或关闭“使用自定义服务器”。", comment: "")
+            serverConfigurationError = NSLocalizedString("请填写自建服务器地址", comment: "")
             return
         }
         guard let portNumber = Int(port), (1...65535).contains(portNumber) else {
-            serverConfigurationError = NSLocalizedString("请输入 1–65535 范围内的端口，或关闭“使用自定义服务器”。", comment: "")
+            serverConfigurationError = NSLocalizedString("请输入 1–65535 范围内的端口", comment: "")
             return
         }
         serverConfigurationError = nil
         customServerHost = host
         customServerPort = String(portNumber)
         session.setCustomServer(SignalServerConfiguration(host: host, signalPort: portNumber))
+    }
+}
+
+private struct MobileAccountAuthSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let session: RemoteSessionModel
+    @State private var mode = "login"
+    @State private var email = ""
+    @State private var password = ""
+    @State private var code = ""
+    @State private var stage = 0
+    @State private var busy = false
+    @State private var message = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("流程", selection: $mode) {
+                    Text("登录").tag("login")
+                    Text("注册").tag("register")
+                    Text("找回密码").tag("reset")
+                }.pickerStyle(.segmented).onChange(of: mode) { _ in stage = 0; code = ""; message = "" }
+                TextField("邮箱", text: $email).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                if mode == "login" || stage > 0 {
+                    SecureField(mode == "reset" ? "新密码" : mode == "register" ? "设置密码" : "密码", text: $password)
+                        .textContentType(mode == "reset" || mode == "register" ? .newPassword : .password)
+                }
+                if stage > 0 {
+                    TextField("邮箱验证码", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
+                }
+                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+                Button(busy ? "正在处理…" : actionTitle, action: submit).disabled(busy || email.isEmpty || (mode == "login" && password.isEmpty) || (stage > 0 && (code.isEmpty || password.isEmpty)))
+            }
+            .navigationTitle("邮箱账号")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+        }
+    }
+
+    private var actionTitle: String {
+        if stage == 0 { return mode == "login" ? "登录" : "发送邮箱验证码" }
+        return mode == "reset" ? "重置密码" : "验证并继续"
+    }
+
+    private func submit() {
+        guard !busy else { return }
+        busy = true; message = ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                if stage == 0 {
+                    switch mode {
+                    case "login":
+                        try session.account.passwordLogin(email: email, password: password)
+                        DispatchQueue.main.async { busy = false; dismiss() }
+                        return
+                    case "register": try session.account.startRegistration(email: email)
+                    default: try session.account.startPasswordReset(email: email)
+                    }
+                    DispatchQueue.main.async {
+                        busy = false
+                        if session.account.hasPendingChallenge { stage = 1; message = "验证码已发送，请查收邮箱。" }
+                        else { message = "如果邮箱对应可用账号，验证码将发送到该邮箱。" }
+                    }
+                    return
+                }
+                switch mode {
+                case "register": try session.account.completeRegistration(code: code, password: password)
+                default: try session.account.completePasswordReset(code: code, password: password)
+                }
+                DispatchQueue.main.async {
+                    busy = false
+                    if mode == "reset" { stage = 0; mode = "login"; password = ""; code = ""; message = "密码已更新，请使用新密码登录。" }
+                    else { dismiss() }
+                }
+            } catch {
+                DispatchQueue.main.async { busy = false; message = error.localizedDescription }
+            }
+        }
+    }
+}
+
+private struct MobileAccountAdminSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let session: RemoteSessionModel
+    @State private var showAddEmail = false
+    @State private var newEmail = ""
+    @State private var busy = false
+    @State private var message = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("注册白名单") {
+                    ForEach(Array(session.account.registrationEmails.enumerated()), id: \.offset) { item in
+                        HStack {
+                            Text(item.element).lineLimit(1)
+                            Spacer()
+                            Button("移除", role: .destructive) { run { try session.account.setRegistrationEmail(item.element, enabled: false) } }
+                        }
+                    }
+                    Button("添加邮箱") { showAddEmail = true }
+                }
+                Section("账号") {
+                    ForEach(Array(session.account.accounts.enumerated()), id: \.offset) { item in
+                        let account = item.element
+                        VStack(alignment: .leading) {
+                            Text(account.string("email"))
+                            Text(account["disabled"] as? Bool == true ? "已禁用" : "正常").font(.caption).foregroundStyle(.secondary)
+                            Toggle("TURN 中继权限", isOn: Binding(
+                                get: { account["turnAccess"] as? Bool == true },
+                                set: { enabled in run { try session.account.setTurnAccess(accountID: account.string("accountId"), enabled: enabled) } }
+                            ))
+                            if account["disabled"] as? Bool != true && account.string("accountId") != session.account.user?.id {
+                                Button("禁用账号", role: .destructive) { run { try session.account.disableAccount(account.string("accountId")) } }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        Button("上一页") { run { try session.account.loadAdminPage(session.account.adminPage - 1) } }
+                        Spacer(); Text("\(session.account.adminPage) / \(session.account.adminPages)").foregroundStyle(.secondary); Spacer()
+                        Button("下一页") { run { try session.account.loadAdminPage(session.account.adminPage + 1) } }
+                    }
+                }
+                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+            }
+            .id(session.accountRevision)
+            .navigationTitle("账号管理")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
+            .sheet(isPresented: $showAddEmail) {
+                NavigationStack {
+                    Form { TextField("邮箱", text: $newEmail).textInputAutocapitalization(.never).keyboardType(.emailAddress) }
+                        .navigationTitle("添加注册邮箱")
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("取消") { showAddEmail = false } }
+                            ToolbarItem(placement: .confirmationAction) { Button("添加") {
+                                let value = newEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                                run { try session.account.setRegistrationEmail(value, enabled: true) }
+                                showAddEmail = false; newEmail = ""
+                            }.disabled(newEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+                        }
+                }
+            }
+            .onAppear { run { try session.account.loadAdminPage(1) } }
+        }
+    }
+
+    private func run(_ operation: @escaping () throws -> Void) {
+        guard !busy else { return }
+        busy = true; message = ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            do { try operation(); DispatchQueue.main.async { busy = false } }
+            catch { DispatchQueue.main.async { busy = false; message = error.localizedDescription } }
+        }
     }
 }

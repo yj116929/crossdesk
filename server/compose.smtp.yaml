@@ -1,0 +1,11 @@
+services:
+  crossdesk-account:
+    environment:
+      CROSSDESK_SMTP_CONFIG: /run/secrets/smtp163.json
+    secrets:
+      - source: crossdesk-smtp163
+        target: smtp163.json
+
+secrets:
+  crossdesk-smtp163:
+    file: "${CROSSDESK_SMTP_CONFIG_SECRET_FILE:?Set CROSSDESK_SMTP_CONFIG_SECRET_FILE in .env}"

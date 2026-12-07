@@ -225,7 +225,7 @@ Viewport Size(int *status_rows = nullptr,
 #endif
   return v;
 }
-std::string SecretFd(int fd) {
+std::string SecretFd(int fd, size_t maximum = 256) {
   if (fd < 3 || fd > 1024)
     throw std::runtime_error("password_fd must be a dedicated descriptor >= 3");
   std::string secret;
@@ -244,11 +244,18 @@ std::string SecretFd(int fd) {
     }
     if (c == '\n')
       return secret;
-    if (c == '\0' || secret.size() >= 256)
+    if (c == '\0' || secret.size() >= maximum)
       throw std::runtime_error("invalid credentials");
     secret += c;
   }
   throw std::runtime_error("credential channel timeout");
+}
+json AccountAuthFromFd(int fd) {
+  auto text = SecretFd(fd, 16384);
+  auto value = json::parse(text, nullptr, false);
+  std::fill(text.begin(), text.end(), '\0');
+  if (!value.is_object()) throw std::runtime_error("account_authentication_required");
+  return value;
 }
 int Integer(const json &j, const char *key, int lo, int hi, int fallback) {
   if (!j.contains(key))
@@ -325,12 +332,13 @@ std::string WaitingScreen(const Viewport &v, const std::string &title,
 }
 int View(SessionOptions options, const std::string &device,
          const std::string &renderer, bool control, int fd, AnsiDetail detail,
-         double zoom, bool native, double cell_aspect, bool fps_explicit) {
+         double zoom, bool native, double cell_aspect, bool fps_explicit,
+         int account_auth_fd, bool account_host_authorized) {
   if (!IsTty(0) || !IsTty(fd) || Env("TERM") == "dumb")
     throw std::runtime_error(
         "connecting needs an interactive ANSI terminal; use "
         "bridge --stdio for a host");
-  auto password = Password();
+  auto password = Password(account_host_authorized);
   if (interrupted)
     return 130;
   Tty tty(0, fd);
@@ -408,7 +416,8 @@ int View(SessionOptions options, const std::string &device,
   input.zoom = zoom;
   input.native = native;
   const auto started = Clock::now();
-  s.Connect(options, device, std::move(password));
+  auto account_auth = AccountAuthFromFd(account_auth_fd);
+  s.Connect(options, device, std::move(password), std::move(account_auth));
   s.SetControl(control);
   std::optional<Grid> displayed, pending;
   bool pending_frame = false;
@@ -773,7 +782,7 @@ int View(SessionOptions options, const std::string &device,
     throw std::runtime_error(final["error"].get<std::string>());
   return interrupted ? 130 : 0;
 }
-int Bridge(int fd, SessionOptions options, int password_fd) {
+int Bridge(int fd, SessionOptions options, int password_fd, int account_auth_fd) {
   Output output(fd);
   ControllerSession s;
   Input input;
@@ -883,8 +892,9 @@ int Bridge(int fd, SessionOptions options, int password_fd) {
               throw std::invalid_argument("session_active");
             options.display = Integer(j, "display", 0, 63, 0);
             auto password = SecretFd(password_fd);
+            auto account_auth = AccountAuthFromFd(account_auth_fd);
             s.Connect(options, j.at("device").get<std::string>(),
-                      std::move(password));
+                      std::move(password), std::move(account_auth));
             input.control = false;
             input.command_mode = false;
             input.center_x = input.center_y = .5;
@@ -1029,13 +1039,13 @@ int Bridge(int fd, SessionOptions options, int password_fd) {
   return interrupted ? 130 : 0;
 }
 const char *help = R"(crossdesk-cli <9-digit-device-id> [--renderer auto|ansi|kitty|sixel] [--fps 1..30]
-               [--display 0..63] [--control] [--server host] [--port 9099]
+               [--display 0..63] [--control] --server <self-hosted-host> [--port PORT]
                [--quality low|balanced|high|ultra] [--ansi-detail quadrant|half] [--zoom 1..32|native]
                [--cell-aspect auto|0.2..2]
 crossdesk-cli view <9-digit-device-id> [options] (compatibility alias)
 crossdesk-cli doctor [--json]
-crossdesk-cli bridge --stdio [--password-fd 3] [--server host] [--port 9099]
-crossdesk-cli agent --stdio [--password-fd 3] [--video-ws] [--server host] [--port 9099]
+crossdesk-cli bridge --stdio [--password-fd 3] --server <self-hosted-host> [--port PORT]
+crossdesk-cli agent --stdio [--password-fd 3] [--video-ws] --server <self-hosted-host> [--port PORT]
 
 Connect by device ID: read-only and silent by default; hidden password prompt on the local terminal.
 Read-only: c enables control; q or Ctrl+C quits; ? shows local commands.
@@ -1097,7 +1107,8 @@ int main(int argc, char **argv) {
                 {"automation_video", "h264-annexb/1"},
                 {"automation_video_transport", "loopback-websocket/1"},
                 {"automation_video_protocols", {"h264-annexb/1", "nv12/1"}},
-                {"automation_video_decoders", {"auto", "software"}}};
+                {"automation_video_decoders", {"auto", "software"}},
+                {"account_signal_protocol", "account-assertion/1"}};
       std::cout << d.dump(argc == 3 ? -1 : 2) << "\n";
       return 0;
     }
@@ -1114,7 +1125,8 @@ int main(int argc, char **argv) {
     AnsiDetail detail = AnsiDetail::Quadrant;
     double zoom = 1, cell_aspect = 0;
     bool control = false, stdio = false, native = false, fps_explicit = false;
-    int secret_fd = 3;
+    bool account_host_authorized = false;
+    int secret_fd = 3, account_auth_fd = -1;
     bool video_websocket = false;
     if (command == "agent") options.fps = 30;
     if (command == "view") {
@@ -1140,6 +1152,8 @@ int main(int argc, char **argv) {
         stdio = true;
       else if (a == "--video-ws" && command == "agent")
         video_websocket = true;
+      else if (a == "--account-host-authorized" && command == "view")
+        account_host_authorized = true;
       else {
         if (i + 1 >= argc)
           throw std::invalid_argument("option value missing");
@@ -1176,6 +1190,8 @@ int main(int argc, char **argv) {
           zoom = native ? 1 : number(value, 1, 32);
         } else if (a == "--password-fd" && command != "view")
           secret_fd = number(value, 3, 1024);
+        else if (a == "--account-auth-fd")
+          account_auth_fd = number(value, 3, 1024);
         else
           throw std::invalid_argument("unsupported option");
       }
@@ -1208,10 +1224,13 @@ int main(int argc, char **argv) {
     try {
       return command == "view" ? View(options, device, renderer, control,
                                       output.value, detail, zoom, native,
-                                      cell_aspect, fps_explicit)
+                                      cell_aspect, fps_explicit, account_auth_fd,
+                                      account_host_authorized)
                                : command == "agent"
-                                     ? Agent(output.value, options, secret_fd, video_websocket)
-                                     : Bridge(output.value, options, secret_fd);
+                                     ? Agent(output.value, options, secret_fd, video_websocket,
+                                             account_auth_fd)
+                                     : Bridge(output.value, options, secret_fd,
+                                              account_auth_fd);
     } catch (const std::exception &e) {
       if (command == "view") {
         std::string msg = "crossdesk-cli: " + SafeText(e.what()) + "\r\n";

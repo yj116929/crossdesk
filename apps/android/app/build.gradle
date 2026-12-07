@@ -5,7 +5,7 @@ android {
     compileSdk = 36
     ndkVersion = '28.2.13676358'
     defaultConfig {
-        applicationId = 'cn.crossdesk.mobile'
+        applicationId = 'top.pigperch.perchdesk'
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty('crossdeskVersionCode').get().toInteger()
@@ -30,14 +30,37 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
 }
 
+def hostPython = providers.provider {
+    def configuredPython = providers.environmentVariable('CROSSDESK_PYTHON').orNull
+    def candidates = configuredPython ? [configuredPython] : [
+        'python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3.10', 'python3'
+    ]
+    for (candidate in candidates) {
+        try {
+            def process = new ProcessBuilder(candidate, '-c',
+                'import sys; print("%d.%d" % sys.version_info[:2])').start()
+            def output = process.inputStream.getText('UTF-8').trim()
+            if (process.waitFor() != 0) continue
+            def version = output.tokenize('.').collect { it.toInteger() }
+            if (version.size() >= 2 && (version[0] > 3 || (version[0] == 3 && version[1] >= 10))) {
+                return candidate
+            }
+        } catch (Exception ignored) {
+            // Try the next installed interpreter.
+        }
+    }
+    throw new GradleException('Python 3.10 or newer is required. Set CROSSDESK_PYTHON to its executable.')
+}
 tasks.register('buildMiniRtc', Exec) {
     workingDir rootProject.projectDir
-    commandLine 'python3', 'scripts/build_native.py'
+    commandLine hostPython.get(), 'scripts/build_native.py'
+    environment 'CROSSDESK_PYTHON', hostPython.get()
     environment 'ANDROID_HOME', androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
 }
 tasks.named('preBuild').configure { dependsOn 'buildMiniRtc' }
 tasks.register('generateNotices', Exec) {
     workingDir rootProject.projectDir
-    commandLine 'python3', 'scripts/generate_notices.py'
+    commandLine hostPython.get(), 'scripts/generate_notices.py'
+    environment 'CROSSDESK_PYTHON', hostPython.get()
 }
 tasks.named('preBuild').configure { dependsOn 'generateNotices' }

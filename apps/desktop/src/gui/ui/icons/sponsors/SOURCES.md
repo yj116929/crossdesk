@@ -1,7 +1,7 @@
-# Sponsorship platform icons
+# Archived sponsor icon sources
 
-These platform marks identify external sponsorship links. They remain the
-property of their respective owners and are not covered by CrossDesk's own
+These archived assets are retained for source traceability. The marks remain
+the property of their respective owners and are not covered by PerchDesk's
 artwork license. Retrieved on 2026-10-19.
 
 - `afdian.png`: [AFDIAN](https://afdian.com/) navigation logo, downloaded from
@@ -15,7 +15,6 @@ artwork license. Retrieved on 2026-10-19.
   [GitHub's brand guidelines](https://brand.github.com/foundations/logo)
   permit the logo to identify a link to GitHub.
 
-- `hualongai.png` uses the supplied HuaLongAI (华龙算力) logo, proportionally
-  resized to 160 × 160 for the [sponsor link](https://crossdesk.hualong-ai.com/).
-- `zhenapi.png` uses the supplied ZhenAPI.AI (真API) logo, resized to
-  160 × 160 for its [sponsor link](https://zhenapi.ai/p/crossdesk).
+- `hualongai.png` is the supplied HuaLongAI (华龙算力) logo, proportionally
+  resized to 160 × 160.
+- `zhenapi.png` is the supplied ZhenAPI.AI (真API) logo, resized to 160 × 160.

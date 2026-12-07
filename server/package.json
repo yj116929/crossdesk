@@ -1,0 +1,24 @@
+{
+  "name": "crossdesk-account-service",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check server.mjs && node --check server/accounts.mjs && node --check server/account-store.mjs && node --check server/email.mjs && node --check server/passwords.mjs && node --check server/signal-authority.mjs && node --check server/secrets.mjs && node --check scripts/check-smtp163.mjs && node --check test/deployment-readiness.test.mjs",
+    "check:smtp163": "node scripts/check-smtp163.mjs"
+  },
+  "dependencies": {
+    "argon2": "^0.44.0",
+    "nodemailer": "^7.0.11"
+  },
+  "devDependencies": {
+    "ws": "^8.18.3"
+  },
+  "allowScripts": {
+    "argon2@0.44.0": true
+  }
+}

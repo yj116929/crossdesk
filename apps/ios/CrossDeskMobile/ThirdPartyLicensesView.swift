@@ -83,13 +83,13 @@ struct ThirdPartyLicensesView: View {
         List {
             Section {
                 LabeledContent(NSLocalizedString("版本", comment: ""), value: appUpdates.currentVersion)
-                if appUpdates.updateAvailable, let appStoreURL = appUpdates.appStoreURL {
-                    Link(destination: appStoreURL) {
+                if appUpdates.updateAvailable, let releaseURL = appUpdates.releaseURL {
+                    Link(destination: releaseURL) {
                         HStack {
                             UpdateDot()
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(String(format: NSLocalizedString("新版本可用：v%1$@", comment: ""), appUpdates.availableVersion))
-                                Text(NSLocalizedString("前往 App Store 更新", comment: ""))
+                                Text(NSLocalizedString("查看 PerchDesk 发布页", comment: ""))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -102,9 +102,9 @@ struct ThirdPartyLicensesView: View {
                 } else if appUpdates.status == .checking {
                     Text(NSLocalizedString("正在检查更新…", comment: "")).foregroundStyle(.secondary)
                 } else if appUpdates.status == .upToDate {
-                    Text(NSLocalizedString("App Store 暂无可用更新", comment: "")).foregroundStyle(.secondary)
+                    Text(NSLocalizedString("PerchDesk 已是最新版本", comment: "")).foregroundStyle(.secondary)
                 } else if appUpdates.status == .unavailable {
-                    Text(NSLocalizedString("暂时无法在当前地区的 App Store 查询到此应用", comment: "")).foregroundStyle(.secondary)
+                    Text(NSLocalizedString("暂时无法获取 PerchDesk 发布信息", comment: "")).foregroundStyle(.secondary)
                 } else if appUpdates.status == .requiresNewerOS {
                     Text(String(format: NSLocalizedString("新版本需要 iOS %1$@ 或更高版本", comment: ""), appUpdates.requiredOSVersion))
                         .foregroundStyle(.secondary)
@@ -149,7 +149,7 @@ struct ThirdPartyLicensesView: View {
         }
         .readableContentWidth()
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(NSLocalizedString("关于 CrossDesk", comment: ""))
+        .navigationTitle(NSLocalizedString("关于 PerchDesk", comment: ""))
         .navigationBarTitleDisplayMode(.inline)
         .onValueChange(of: session.hasNetworkConsent) { allowed in
             if allowed { appUpdates.checkIfNeeded() }

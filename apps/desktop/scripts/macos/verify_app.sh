@@ -6,10 +6,11 @@ if [[ $# -lt 2 || $# -gt 3 ]]; then
     exit 2
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_BUNDLE="$1"
 EXPECTED_ARCH="$2"
 EXPECTED_SDK_VERSION="${3:-}"
-APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/CrossDesk"
+APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/PerchDesk"
 FRAMEWORKS_DIR="$APP_BUNDLE/Contents/Frameworks"
 INFO_PLIST="$APP_BUNDLE/Contents/Info.plist"
 
@@ -130,8 +131,22 @@ codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 # A distribution build must not silently fall back to an ad-hoc/development
 # identity, omit a secure timestamp, or leave its updater/runtime unsigned.
 APP_SIGNATURE="$(codesign --display --verbose=4 "$APP_BUNDLE" 2>&1)"
-if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ||
-      "$APP_SIGNATURE" == *"Authority=Developer ID Application: "* ]]; then
+SIGN_IDENTITY="${CROSSDESK_MACOS_SIGN_IDENTITY:-PerchDesk Local Developer}"
+if [[ "$SIGN_IDENTITY" == "PerchDesk Local Developer" ]]; then
+    SIGN_FINGERPRINT="$(python3 "$SCRIPT_DIR/ensure_local_signing_identity.py" --fingerprint)"
+    CERTIFICATE_REQUIREMENT="certificate leaf = H\"$SIGN_FINGERPRINT\""
+    codesign --verify --strict \
+        -R="identifier \"top.pigperch.perchdesk\" and $CERTIFICATE_REQUIREMENT" "$APP_BUNDLE"
+    codesign --verify --strict -R="$CERTIFICATE_REQUIREMENT" "$UPDATER"
+    while IFS= read -r -d '' library; do
+        codesign --verify --strict -R="$CERTIFICATE_REQUIREMENT" "$library"
+    done < <(find "$FRAMEWORKS_DIR" -type f -name '*.dylib' -print0)
+elif [[ "$SIGN_IDENTITY" == "-" ]]; then
+    if ! printf '%s\n' "$APP_SIGNATURE" | grep -Fxq 'Signature=adhoc'; then
+        echo "Expected an ad-hoc signature for this CI/test build." >&2
+        exit 1
+    fi
+elif [[ "$SIGN_IDENTITY" == "Developer ID Application: "* ]]; then
     EXPECTED_TEAM="$(printf '%s\n' "$APP_SIGNATURE" | sed -n 's/^TeamIdentifier=//p')"
     verify_distribution_signature() {
         local target="$1"
@@ -152,8 +167,7 @@ if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ||
             echo "Signing team mismatch: $target" >&2
             return 1
         fi
-        if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]] &&
-           ! printf '%s\n' "$signature" | grep -Fxq "Authority=$CROSSDESK_MACOS_SIGN_IDENTITY"; then
+        if ! printf '%s\n' "$signature" | grep -Fxq "Authority=$SIGN_IDENTITY"; then
             echo "Unexpected signing identity: $target" >&2
             return 1
         fi
@@ -164,6 +178,9 @@ if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ||
     while IFS= read -r -d '' library; do
         verify_distribution_signature "$library"
     done < <(find "$FRAMEWORKS_DIR" -type f -name '*.dylib' -print0)
+else
+    echo "Unexpected signing configuration: $SIGN_IDENTITY" >&2
+    exit 1
 fi
 
 echo "Verified $APP_BUNDLE ($EXPECTED_ARCH, macOS $BINARY_MIN_VERSION+)"

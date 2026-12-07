@@ -1,19 +1,23 @@
 {
   "name": "@chunkdash/crossdesk-cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "CrossDesk remote desktop controller for the terminal",
   "license": "GPL-3.0-only",
   "author": "DI JUNKUN",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kunkundi/crossdesk.git",
+    "url": "git+https://github.com/yj116929/crossdesk.git",
     "directory": "apps/cli"
   },
-  "homepage": "https://github.com/kunkundi/crossdesk#readme",
-  "bugs": { "url": "https://github.com/kunkundi/crossdesk/issues" },
+  "homepage": "https://github.com/yj116929/crossdesk#readme",
+  "bugs": { "url": "https://github.com/yj116929/crossdesk/issues" },
   "engines": { "node": ">=22" },
   "scripts": {
-    "pack:npm": "node scripts/pack-npm.cjs"
+    "pack:npm": "node scripts/pack-npm.cjs",
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "2.1.2"
   }
 }

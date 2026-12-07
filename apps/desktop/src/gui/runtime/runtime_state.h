@@ -139,10 +139,9 @@ struct PlatformIntegrationState {
   bool show_request_permission_window_ = true;
   bool mac_permission_status_initialized_ = false;
   uint32_t mac_permission_last_check_tick_ = 0;
+  bool mac_permission_application_was_active_ = false;
   bool mac_screen_recording_permission_granted_ = false;
   bool mac_accessibility_permission_granted_ = false;
-  bool mac_screen_recording_permission_requested_ = false;
-  bool mac_accessibility_permission_requested_ = false;
 #endif
 };
 
@@ -155,7 +154,7 @@ struct UserSettingsState {
   char connection_login_identity_[17] = "";
   int language_button_value_ = 0;
   int video_encode_format_button_value_ = 0;
-  char signal_server_ip_[256] = "api.crossdesk.cn";
+  char signal_server_ip_[256] = "";
   char signal_server_port_[6] = "9099";
   bool enable_self_hosted_ = false;
   int language_button_value_last_ = 0;
@@ -169,6 +168,7 @@ struct UserSettingsState {
   std::string file_transfer_save_path_last_;
   char signal_server_ip_self_[256] = "";
   char signal_server_port_self_[6] = "";
+  char account_service_url_self_[512] = "";
   std::string selected_current_file_path_;
   bool show_file_browser_ = true;
 };

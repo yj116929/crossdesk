@@ -21,6 +21,7 @@ class DeviceTrustIdentity {
   ~DeviceTrustIdentity();
   static std::string GeneratePrivateKey();
   static void ClearSecret(std::string& value);
+  std::string Sign(std::string_view transcript) const;
   static std::string Advertise(std::string_view host_information);
   static bool IsChallenge(std::string_view data) noexcept;
   std::string PairingInfo(const std::string& device_id, const std::string& name) const;
